@@ -75,7 +75,7 @@ if [[ "$IS_PREVIEW_BUILD" -eq 1 ]]; then
 
     # Az APT forrás- és kulcsfájl csak a hivatalos (main) csomagba kerüljön,
     # nehogy két csomag ugyanazt a fájlt akarja telepíteni.
-    rm -rf "$PACKAGE_DIR/etc"
+        rm -rf "$PACKAGE_DIR/etc" "$PACKAGE_DIR/usr/share/keyrings"
 fi
 
 # App másolása
