@@ -26,6 +26,14 @@ if [[ -z "$VERSION" ]]; then
     exit 1
 fi
 
+# Build csatorna kiolvasása a config.py-ból (stable / preview / dev) — ez kerül a .deb nevébe
+CHANNEL=$(grep -oP '(?<=APP_BUILD_CHANNEL = ")[^"]+' "$PROJECT_DIR/app/config.py")
+
+if [[ -z "$CHANNEL" ]]; then
+    echo "HIBA: nem sikerült kiolvasni az APP_BUILD_CHANNEL-t a config.py-ból!" >&2
+    exit 1
+fi
+
 
 BUILD_DIR="$SCRIPT_DIR/build"
 ROOT_DIR="$SCRIPT_DIR/root"
@@ -115,13 +123,11 @@ find "$PACKAGE_DIR" -type f -name "*.pyc" -delete
 find "$PACKAGE_DIR" -type f -name "*.pyo" -delete
 
 # Csomag építése
-if [[ "$IS_PREVIEW_BUILD" -eq 1 ]]; then
-    OUTPUT_FILE="$DIST_DIR/${PACKAGE_NAME}-${VERSION}.deb"
-else
-    # A stabil kiadásnál a fájlnév MINDIG fix, verziószám nélkül marad,
-    # hogy a weboldali/APT letöltési linket soha ne kelljen módosítani.
-    OUTPUT_FILE="$DIST_DIR/${PACKAGE_NAME}.deb"
-fi
+# A kimeneti fájl neve mindig a BASE_PACKAGE_NAME-et, a verziószámot és a
+# build csatornát tartalmazza (pl. filmek-adatbazis-10.2.1-preview.deb),
+# függetlenül attól, hogy a csomag belső neve (PACKAGE_NAME) ettől eltér-e
+# (ld. IS_PREVIEW_BUILD fent — az csak a párhuzamos telepíthetőséghez kell).
+OUTPUT_FILE="$DIST_DIR/${BASE_PACKAGE_NAME}-${VERSION}-${CHANNEL}.deb"
 
 
 dpkg-deb --root-owner-group --build "$PACKAGE_DIR" "$OUTPUT_FILE"
