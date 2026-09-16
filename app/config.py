@@ -43,9 +43,16 @@ APP_DISPLAY_NAME = "Filmek Adatbázis"
 
 APP_VERSION = "10.2.1"
 
-# Ha True: az ablakcím és a Névjegy "- Előzetes" jelzést kap (preview ágról épített build jelölése)
-APP_PREVIEW = True
-APP_VERSION_DISPLAY = f"{APP_VERSION} - Előzetes" if APP_PREVIEW else APP_VERSION
+# Build csatorna jelölése: "stable" / "preview" / "dev" — ez alapján kapja az ablakcím
+# és a Névjegy a megfelelő jelzést. Ágváltásnál csak ezt az egy sort kell módosítani.
+APP_BUILD_CHANNEL = "preview"  # "stable" | "preview" | "dev"
+
+if APP_BUILD_CHANNEL == "preview":
+    APP_VERSION_DISPLAY = f"{APP_VERSION} - Előzetes"
+elif APP_BUILD_CHANNEL == "dev":
+    APP_VERSION_DISPLAY = f"{APP_VERSION} - DEV"
+else:
+    APP_VERSION_DISPLAY = APP_VERSION
 
 
 APP_ORG = "Filmekadatbazis"
