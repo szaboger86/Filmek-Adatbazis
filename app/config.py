@@ -37,7 +37,14 @@ from pathlib import Path
 
 APP_NAME = "FilmekAdatbazis"  # ez kerül: ~/.local/share/Filmekadatbazis/FilmekAdatbázis/
 APP_DISPLAY_NAME = "Filmek Adatbázis"
-APP_VERSION = "10.1.1 - Előzetes"
+
+APP_VERSION = "10.2.1"
+
+# Ha True: az ablakcím és a Névjegy "- Előzetes" jelzést kap (preview ágról épített build jelölése)
+APP_PREVIEW = True
+APP_VERSION_DISPLAY = f"{APP_VERSION} - Előzetes" if APP_PREVIEW else APP_VERSION
+
+
 APP_ORG = "Filmekadatbazis"
 
 

@@ -20,7 +20,7 @@ from config import (
     APP_DISPLAY_NAME,
     APP_NAME,
     APP_ORG,
-    APP_VERSION,
+    APP_VERSION_DISPLAY,
     DB_PATH,
     ICON_PATH,
     LOG_PATH,
@@ -125,7 +125,7 @@ class MainWindow(QMainWindow):
         self.addToolBar(Qt.TopToolBarArea, self.view_toolbar)
 
         # Ablak alap
-        self.setWindowTitle(f"{APP_DISPLAY_NAME} {APP_VERSION}")
+        self.setWindowTitle(f"{APP_DISPLAY_NAME} {APP_VERSION_DISPLAY}")
         self.resize(1500, 900)  # 1.érték: X tengely, 2.érték: Y tengely
         self.setWindowIcon(QIcon(str(ICON_PATH)))
 
@@ -1238,7 +1238,7 @@ class MainWindow(QMainWindow):
             f"""
             <h2>{APP_NAME}</h2>
             <p>Helyi, offline Python/PySide6 alkalmazás.</p>
-            <p>Verzió: {APP_VERSION}</p>
+            <p>Verzió: {APP_VERSION_DISPLAY}</p>
             <p>(kártyanézet, CRUD, import/export, autó keresés)</p>
             <p>Adatbázis: <code>{DB_PATH}</code></p>
             """
