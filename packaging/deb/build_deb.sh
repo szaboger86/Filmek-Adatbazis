@@ -71,9 +71,7 @@ find "$PACKAGE_DIR" -type f -name "*.pyc" -delete
 find "$PACKAGE_DIR" -type f -name "*.pyo" -delete
 
 # Csomag építése
-# A kimeneti fájl MINDIG fix nevű, verziószám nélkül,
-# hogy a weboldali/APT letöltési linket soha ne kelljen módosítani.
-OUTPUT_FILE="$DIST_DIR/${PACKAGE_NAME}.deb"
+OUTPUT_FILE="$DIST_DIR/${PACKAGE_NAME}-${VERSION}.deb"
 
 
 dpkg-deb --root-owner-group --build "$PACKAGE_DIR" "$OUTPUT_FILE"
