@@ -256,9 +256,20 @@ QTableWidget {
 
 
 
-/* Wizard (Új felvitel) dialógus/alak */
+/* Wizard (Új felvitel, Import/Export) dialógus/alak */
 QDialog {
     background-color: #181818;
+}
+
+/* Import/Export varázsló – Összegzés oldal felülírási figyelmeztetése */
+QLabel#wizardWarningLabel {
+    color: #e0a030;
+    font-weight: bold;
+}
+
+/* Import/Export varázsló – érvénytelen fájl / hiányzó kiválasztás hibaszövege */
+QLabel#wizardErrorLabel {
+    color: #e05050;
 }
 
 

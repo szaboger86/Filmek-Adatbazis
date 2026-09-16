@@ -27,7 +27,7 @@ from config import (
     USE_WIZARD_FOR_NEW,
     ui,
 )
-from db import DatabaseManager
+from db import DatabaseManager, count_films_and_series
 from dialogs.edit_dialog import EditDialog
 from dialogs.log_window import LogWindow
 from dialogs.settings_dialog import SettingsDialog
@@ -37,7 +37,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QDialogButtonBox,
-    QFileDialog,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -59,6 +58,7 @@ from themes.theme_utils import apply_theme_from_settings
 from views.home_page import HomePage
 from views.list_view import ListViewWidget
 from views.movie_card import MovieCard
+from wizard.import_export_wizard import ExportWizard, ImportWizard
 from wizard.wizard import AddItemWizard
 
 # --------------------------------------------------------------------------------------------------
@@ -957,17 +957,7 @@ class MainWindow(QMainWindow):
         kevert – ezért elég az első sor type-ját megnézni csoportonként.
         """
         rows = getattr(self, "_rows_cache", [])
-
-        titles_by_type: dict[str, str] = {}
-        for r in rows:
-            title = (r.get("title") or "").strip()
-            if not title:
-                continue
-            if title not in titles_by_type:
-                titles_by_type[title] = (r.get("type") or "").strip().lower()
-
-        film_count = sum(1 for t in titles_by_type.values() if t == "film")
-        sorozat_count = sum(1 for t in titles_by_type.values() if t == "sorozat")
+        film_count, sorozat_count = count_films_and_series(rows)
 
         self.status_count_label.setText(f"Filmek: {film_count}    TV-Sorozat: {sorozat_count}")
 
@@ -1130,11 +1120,13 @@ class MainWindow(QMainWindow):
 
     # --- Import/Export (Adatok menü) ---
     def export_db(self) -> None:
-        fname, _ = QFileDialog.getSaveFileName(
-            self, "Exportálás", "movies_backup.db", "SQLite (*.db)"
-        )
+        wiz = ExportWizard(self.dbm, parent=self)
+        if wiz.exec() != QDialog.DialogCode.Accepted:
+            return
+        fname = wiz.chosen_path()
         if not fname:
             return
+
         try:
             shutil.copy2(DB_PATH, fname)
             QMessageBox.information(self, "Export", "Sikeres export.")
@@ -1142,7 +1134,10 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Export hiba", str(e))
 
     def import_db(self) -> None:
-        fname, _ = QFileDialog.getOpenFileName(self, "Importálás", "", "SQLite (*.db)")
+        wiz = ImportWizard(parent=self)
+        if wiz.exec() != QDialog.DialogCode.Accepted:
+            return
+        fname = wiz.chosen_path()
         if not fname:
             return
 

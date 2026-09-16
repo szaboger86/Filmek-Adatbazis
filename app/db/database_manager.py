@@ -291,6 +291,32 @@ def _normalize_alias_fields(row: dict[str, Any]) -> None:
 
 
 
+def count_films_and_series(rows: list[dict[str, Any]]) -> tuple[int, int]:
+    """
+    Egyedi cím (title) szerint számolja a film/sorozat darabszámot.
+
+    Ugyanaz a logika, amit a MainWindow.update_status_bar() is használ
+    az állapotsor Film/Sorozat számlálójához, illetve amit az
+    Import/Export varázsló Összegzés oldala is felhasznál - egy adott
+    cím alatt több sor is lehet (pl. sorozatnál évadonként), de egy
+    címen belül a type mező sosem kevert, ezért elég cím-csoportonként
+    egyszer megnézni.
+
+    Visszatér: (film_count, sorozat_count)
+    """
+    titles_by_type: dict[str, str] = {}
+    for r in rows:
+        title = (r.get("title") or "").strip()
+        if not title:
+            continue
+        if title not in titles_by_type:
+            titles_by_type[title] = (r.get("type") or "").strip().lower()
+
+    film_count = sum(1 for t in titles_by_type.values() if t == "film")
+    sorozat_count = sum(1 for t in titles_by_type.values() if t == "sorozat")
+    return film_count, sorozat_count
+
+
 # ------ Segédek vége ----------------
 
 
