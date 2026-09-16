@@ -38,6 +38,18 @@ from pathlib import Path
 APP_NAME = "FilmekAdatbazis"  # ez kerül: ~/.local/share/Filmekadatbazis/FilmekAdatbázis/
 APP_DISPLAY_NAME = "Filmek Adatbázis"
 APP_VERSION = "10.1.1"
+
+# Build csatorna jelölése: "stable" / "preview" / "dev" — ez alapján kapja az ablakcím
+# és a Névjegy a megfelelő jelzést. Ágváltásnál csak ezt az egy sort kell módosítani.
+APP_BUILD_CHANNEL = "stable"  # "stable" | "preview" | "dev"
+
+if APP_BUILD_CHANNEL == "preview":
+    APP_VERSION_DISPLAY = f"{APP_VERSION} - Előzetes"
+elif APP_BUILD_CHANNEL == "dev":
+    APP_VERSION_DISPLAY = f"{APP_VERSION} - DEV"
+else:
+    APP_VERSION_DISPLAY = APP_VERSION
+
 APP_ORG = "Filmekadatbazis"
 
 
