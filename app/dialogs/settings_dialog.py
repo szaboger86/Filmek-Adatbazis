@@ -72,6 +72,7 @@ class SettingsDialog(QDialog):
         self._nav_list = QListWidget(self)
         self._nav_list.addItem("Általános")
         self._nav_list.addItem("Megjelenítés")
+        self._nav_list.addItem("Kezdőoldal")
         self._nav_list.addItem("Naplózás")
         self._nav_list.addItem("Fejlesztői")
         self._nav_list.setFixedWidth(160)
@@ -85,17 +86,20 @@ class SettingsDialog(QDialog):
         # Oldalak (korábbi „fülek”)
         self._page_general = QWidget()
         self._page_appearance = QWidget()
+        self._page_home = QWidget()
         self._page_logging = QWidget()
         self._page_developer = QWidget()
 
         self._stack.addWidget(self._page_general)  # index 0
         self._stack.addWidget(self._page_appearance)  # index 1
-        self._stack.addWidget(self._page_logging)  # index 2
-        self._stack.addWidget(self._page_developer)  # index 3
+        self._stack.addWidget(self._page_home)      # index 2
+        self._stack.addWidget(self._page_logging)  # index 3
+        self._stack.addWidget(self._page_developer)  # index 4
 
         # Oldalak UI-jának felépítése
         self._build_general_page()
         self._build_appearance_page()
+        self._build_home_page()
         self._build_logging_page()
         self._build_developer_page()
 
@@ -190,8 +194,40 @@ class SettingsDialog(QDialog):
 
         layout.addStretch(1)
 
+
+
     # ------------------------------------------------------------------
-    # 3. oldal: Naplózás
+    # 3. oldal: Kezdőoldal
+    # ------------------------------------------------------------------
+    def _build_home_page(self) -> None:
+        layout = QVBoxLayout(self._page_home)
+
+        seasonal_group = QGroupBox("Ünnepi ajánló", self._page_home)
+        seasonal_layout = QFormLayout(seasonal_group)
+
+        self.cmb_seasonal_promo = QComboBox(seasonal_group)
+        self.cmb_seasonal_promo.addItem("Karácsonyi", "karacsonyi")
+        self.cmb_seasonal_promo.addItem("Szilveszteri", "szilveszteri")
+        self.cmb_seasonal_promo.addItem("Mind", "mind")
+        self.cmb_seasonal_promo.setToolTip(
+            "December 1–31. között ez dönti el, hogy a Kezdőoldal ünnepi "
+            "kártyasora melyik időszakos filmeket/sorozatokat mutassa."
+        )
+
+        seasonal_layout.addRow("Ünnepi ajánló:", self.cmb_seasonal_promo)
+
+        layout.addWidget(seasonal_group)
+        layout.addStretch(1)
+
+
+
+
+
+
+
+
+    # ------------------------------------------------------------------
+    # 4. oldal: Naplózás
     # ------------------------------------------------------------------
     def _build_logging_page(self) -> None:
         layout = QVBoxLayout(self._page_logging)
@@ -254,7 +290,7 @@ class SettingsDialog(QDialog):
         layout.addStretch(1)
 
     # ------------------------------------------------------------------
-    # 4. oldal: Fejlesztői
+    # 5. oldal: Fejlesztői
     # ------------------------------------------------------------------
     def _build_developer_page(self) -> None:
         layout = QVBoxLayout(self._page_developer)
@@ -354,6 +390,21 @@ class SettingsDialog(QDialog):
 
         self.chk_show_cover_on_card.setChecked(show_cover_bool)
 
+
+
+        # --- Kezdőoldal: ünnepi ajánló szűrés ---
+        seasonal_promo = s.value("home/seasonal_promo", "mind")
+        idx = self.cmb_seasonal_promo.findData(seasonal_promo)
+        if idx < 0:
+            idx = self.cmb_seasonal_promo.findData("mind")
+        self.cmb_seasonal_promo.setCurrentIndex(idx)
+
+
+
+
+
+
+
         # --- Naplózás ---
         logging_enabled = s.value("logging/enabled", True, bool)
         log_level = s.value("logging/level", "INFO")
@@ -419,6 +470,10 @@ class SettingsDialog(QDialog):
         s.setValue("logging/log_sql", self.chk_log_sql.isChecked())
         s.setValue("logging/to_console", self.chk_log_to_console.isChecked())
         s.setValue("logging/to_file", self.chk_log_to_file.isChecked())
+
+
+        # Kezdőoldal: ünnepi ajánló
+        s.setValue("home/seasonal_promo", self.cmb_seasonal_promo.currentData())
 
         # Fejlesztői beállítások
         s.setValue("developer/mode", self.chk_developer_mode.isChecked())

@@ -1,8 +1,9 @@
 # /app/views/home_page.py
 # --------------------------
 
-from config import resolve_cover_path
-from PySide6.QtCore import QEvent, Qt
+from datetime import datetime
+from config import resolve_cover_path, APP_NAME, APP_ORG
+from PySide6.QtCore import QEvent, Qt, QSettings
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QFrame,
@@ -203,9 +204,21 @@ class HomePage(QWidget):
 
         rows = self.dbm.fetch_recent(days=7)
         latest = _group_latest_by_title(rows)
-
-
         self._add_section("Legutóbb hozzáadott", latest)
+
+        if datetime.now().month == 12:
+            settings = QSettings(APP_ORG, APP_NAME)
+            seasonal_kind = settings.value("home/seasonal_promo", "mind")
+
+            seasonal_rows = self.dbm.fetch_seasonal(seasonal_kind)
+            seasonal = _group_latest_by_title(seasonal_rows, limit=len(seasonal_rows) or 1)
+
+            title_map = {
+                "karacsonyi": "Karácsonyi ajánló",
+                "szilveszteri": "Szilveszteri ajánló",
+                "mind": "Karácsonyi és szilveszteri ajánló",
+            }
+            self._add_section(title_map.get(seasonal_kind, "Ünnepi ajánló"), seasonal)
 
         self.content.addStretch()
         self.container.adjustSize()

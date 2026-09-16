@@ -776,6 +776,46 @@ class DatabaseManager:
 
 
 
+
+    def fetch_seasonal(self, kind: str = "mind") -> list[dict[str, Any]]:
+        """
+        Karácsonyi és/vagy szilveszteri seasonal_type-tal rendelkező sorok,
+        a Kezdőoldal decemberi ünnepi ajánlójához.
+
+        kind: "karacsonyi" | "szilveszteri" | "mind" – a Beállítások →
+        Kezdőoldal oldalon választott szűrés.
+        """
+        if kind == "karacsonyi":
+            types = ("karácsonyi", "mindkettő")
+        elif kind == "szilveszteri":
+            types = ("szilveszteri", "mindkettő")
+        else:
+            types = ("karácsonyi", "szilveszteri", "mindkettő")
+
+        placeholders = ", ".join("?" for _ in types)
+        cur = self.conn.cursor()
+        cur.execute(
+            f"""
+            SELECT id, type, title, part, year, end_year, is_completed,
+                   is_seasonal, seasonal_type, genre, genre_general, genre_official,
+                    duration, size, storage_location, format_type, format, director,
+                    audio_tracks, subtitle_tracks, episode_title, provider,
+                    parts_count, seasonal_tag, cover_path, video_codec, hdr_type,
+                    audio_codec, audio_bitrate, notes, storage_breakdown, total_size_gb,
+                    created_at
+                FROM movies
+                WHERE LOWER(seasonal_type) IN ({placeholders})
+                ORDER BY LOWER(title), COALESCE(part, 0), COALESCE(year, 0)
+            """,
+            types,
+        )
+        rows = [dict(r) for r in cur.fetchall()]
+        cur.close()
+        for r in rows:
+            self._enrich_row_for_ui(r)
+        return rows
+
+
     def get_by_id(self, movie_id: int) -> dict | None:
         cur = self.conn.cursor()
         try:
