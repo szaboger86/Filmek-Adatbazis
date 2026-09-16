@@ -634,6 +634,10 @@ class MainWindow(QMainWindow):
 
         return False
 
+
+
+    # --- Mentések ---
+
     def on_save_notes_from_details(self, item_id: int, notes: str) -> None:
         """
         Megjegyzés mentése a részletek ablakból.
@@ -648,6 +652,23 @@ class MainWindow(QMainWindow):
         # self.refresh_current_view()
 
         self.reload_data()
+
+
+
+
+    def on_save_nfo_from_details(self, item_id: int, nfo_text: str) -> None:
+        """
+        NFO szöveg mentése a részletek ablakból.
+        """
+        try:
+            self.db.update(item_id, {"nfo_text": nfo_text})
+        except Exception:
+            LOGGER.exception("NFO mentése sikertelen (id=%s)", item_id)
+            return
+
+        self.reload_data()
+
+
 
     def on_show_details_from_list(self, item_id: int) -> None:
         """

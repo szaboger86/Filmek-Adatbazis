@@ -156,6 +156,10 @@ ENABLE_PROVIDER_BADGES = True
 SHOW_COVER_ON_CARD = True
 
 
+
+# Ha True: megjelenik a "Technikai adatok" tab a Részletek ablakban (fejlesztői/debug infó)
+DEV_MODE = False
+
 # ---------------- UI / Kártya / Gomb konstansok ----------------
 
 # -- Kártya méretek --

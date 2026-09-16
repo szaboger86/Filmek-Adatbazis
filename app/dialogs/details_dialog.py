@@ -17,12 +17,14 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from config import resolve_cover_path
+from pathlib import Path
+from config import resolve_cover_path, DEV_MODE
 from PySide6.QtCore import QDateTime, Qt, QTimer, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -35,6 +37,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from utils.utils import read_nfo_text, strip_nfo_art
 LOGGER = logging.getLogger(__name__)
 
 
@@ -444,6 +447,78 @@ class ModernNotesTab(QWidget):
         return self.txt_notes.toPlainText().strip()
 
 
+
+class ModernNfoTab(QWidget):
+    """
+    NFO tab:
+      - Read-only szövegmező: az importált (és megtisztított) NFO szöveg
+      - "Fájl importálása…" gomb: fájlválasztó (.nfo/.txt), beolvasás,
+        art-keret eltávolítás, majd azonnali mentés-jelzés (nfo_imported szignál)
+    """
+
+    nfo_imported = Signal(str)
+
+    def __init__(self, movie: Mapping[str, Any], parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._movie = movie
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(12)
+
+        layout.addWidget(QLabel("NFO"))
+
+        self.txt_nfo = QTextEdit(self)
+        self.txt_nfo.setObjectName("detailsNfoView")
+        self.txt_nfo.setReadOnly(True)
+        self.txt_nfo.setPlaceholderText("Még nincs importált NFO ehhez a tételhez.")
+        self.txt_nfo.setText((movie.get("nfo_text") or "").strip())
+        layout.addWidget(self.txt_nfo, 1)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        self.btn_import_nfo = QPushButton("Fájl importálása…", self)
+        self.btn_import_nfo.setObjectName("detailsImportNfoButton")
+        self.btn_import_nfo.clicked.connect(self._on_import_clicked)
+        btn_row.addWidget(self.btn_import_nfo)
+        layout.addLayout(btn_row)
+
+    def _on_import_clicked(self) -> None:
+        path_str, _ = QFileDialog.getOpenFileName(
+            self,
+            "NFO/leírás fájl kiválasztása",
+            "",
+            "NFO / szöveges fájlok (*.nfo *.txt);;Minden fájl (*)",
+        )
+        if not path_str:
+            return
+
+        try:
+            raw_text = read_nfo_text(Path(path_str))
+        except OSError as exc:
+            QMessageBox.warning(
+                self,
+                "Sikertelen import",
+                f"A fájl beolvasása nem sikerült:\n{exc}",
+            )
+            return
+
+        cleaned_text = strip_nfo_art(raw_text)
+        self.txt_nfo.setText(cleaned_text)
+        self.nfo_imported.emit(cleaned_text)
+
+
+
+
+
+
+
+
+
+
+
+
+
 class ModernTechnicalTab(QWidget):
     TECH_FIELDS = [
         "id",
@@ -495,6 +570,7 @@ class ModernTechnicalTab(QWidget):
 class ModernDetailDialog(QDialog):
     edit_requested = Signal(int)
     notes_save_requested = Signal(int, str)
+    nfo_import_requested = Signal(int, str)
 
     def __init__(self, movie: Mapping[str, Any], parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -664,13 +740,19 @@ class ModernDetailDialog(QDialog):
         self.tab_video = ModernVideoTab(m, parent=self.tabs)
         self.tab_audio = ModernAudioTab(m, parent=self.tabs)
         self.tab_notes = ModernNotesTab(m, parent=self.tabs)
-        self.tab_tech = ModernTechnicalTab(m, parent=self.tabs)
 
         self.tabs.addTab(self.tab_overview, "Áttekintés")
         self.tabs.addTab(self.tab_video, "Videó")
         self.tabs.addTab(self.tab_audio, "Hang / felirat")
         self.tabs.addTab(self.tab_notes, "Megjegyzés")
-        self.tabs.addTab(self.tab_tech, "Technikai adatok")
+        self.tab_nfo = ModernNfoTab(m, parent=self.tabs)
+        self.tabs.addTab(self.tab_nfo, "NFO")
+        self.tab_nfo.nfo_imported.connect(self._on_nfo_imported)
+
+
+        if DEV_MODE:
+            self.tab_tech = ModernTechnicalTab(m, parent=self.tabs)
+            self.tabs.addTab(self.tab_tech, "Technikai adatok")
 
         self._notes_original = self.tab_notes.get_notes_text()
 
@@ -831,6 +913,17 @@ class ModernDetailDialog(QDialog):
         self._notes_original = notes
         self.accept()
 
+
+    def _on_nfo_imported(self, text: str) -> None:
+        movie_id = self._movie.get("id")
+        if movie_id is None:
+            return
+        try:
+            mid = int(movie_id)
+        except (TypeError, ValueError):
+            return
+        self.nfo_import_requested.emit(mid, text)
+
     def reject(self) -> None:
         if self._has_unsaved_changes():
             reply = QMessageBox.warning(
@@ -913,6 +1006,10 @@ def open_details_dialog(parent: QWidget, movie: dict, *, style: str = "modern") 
     notes_cb = getattr(real_parent, "on_save_notes_from_details", None)
     if callable(notes_cb):
         dlg.notes_save_requested.connect(notes_cb)
+
+    nfo_cb = getattr(real_parent, "on_save_nfo_from_details", None)
+    if callable(nfo_cb):
+        dlg.nfo_import_requested.connect(nfo_cb)
 
     try:
         dlg.exec()

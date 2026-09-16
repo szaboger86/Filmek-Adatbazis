@@ -40,6 +40,7 @@ ALLOWED_COLS = [
     "notes",
     "storage_breakdown",
     "total_size_gb",
+    "nfo_text",
 ]
 
 
@@ -360,7 +361,9 @@ class DatabaseManager:
             audio_bitrate INTEGER,
             notes TEXT,
             storage_breakdown TEXT,
-            total_size_gb REAL
+            total_size_gb REAL,
+            nfo_text TEXT
+
         );
         """
         try:
@@ -377,6 +380,7 @@ class DatabaseManager:
 
         self._migrate_add_genre_cols()
         self._migrate_add_new_cols()
+        self._migrate_add_nfo_cols()
         self._migrate_seasonal_type_values()
 
 
@@ -499,6 +503,26 @@ class DatabaseManager:
 
         self.conn.commit()
         cur.close()
+
+
+    def _migrate_add_nfo_cols(self) -> None:
+        """Hozzáadja az nfo_text oszlopot, ha hiányzik (régi adatbázisoknál)."""
+        cur = self.conn.cursor()
+        cur.execute("PRAGMA table_info(movies)")
+        cols = {r[1] for r in cur.fetchall()}
+
+        if "nfo_text" not in cols:
+            try:
+                cur.execute("ALTER TABLE movies ADD COLUMN nfo_text TEXT")
+            except sqlite3.OperationalError:
+                pass
+
+        self.conn.commit()
+        cur.close()
+
+
+
+
 
 
 
@@ -657,7 +681,8 @@ class DatabaseManager:
                     audio_bitrate,
                     notes,
                     storage_breakdown,
-                    total_size_gb
+                    total_size_gb,
+                    nfo_text
             FROM movies
             ORDER BY LOWER(title), COALESCE(part, 0), COALESCE(year, 0)
             """
