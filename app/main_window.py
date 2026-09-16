@@ -430,7 +430,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.db_page)
 
         # Navigáció akciók
-        self.btn_home.clicked.connect(lambda: self.stack.setCurrentIndex(0))
+        self.btn_home.clicked.connect(self.show_home)
         self.btn_db.clicked.connect(self.show_db)
 
         # Start
@@ -521,8 +521,18 @@ class MainWindow(QMainWindow):
                 # rejtve lefuttatni a blokkoló reload_data()-t.
                 if self.stack.currentIndex() == 1:
                     QTimer.singleShot(0, self.reload_data)
+                elif self.stack.currentIndex() == 0:
+                    self.home.reload()
         else:
             self.new_item()
+
+    # --- Kezdőoldal megjelenítése ---
+    def show_home(self) -> None:
+        # A "Legutóbb hozzáadott" lista dátumalapú, ezért minden megnyitáskor
+        # frissítjük - így a 7 napnál régebbi elemek is azonnal eltűnnek onnan,
+        # nem csak a következő adatbázis-módosításkor.
+        self.stack.setCurrentIndex(0)
+        self.home.reload()
 
     # --- Adatbázis oldal megjelenítése ---
     def show_db(self) -> None:
@@ -1117,6 +1127,8 @@ class MainWindow(QMainWindow):
             self._db_dirty = True
             if self.stack.currentIndex() == 1:
                 self.reload_data()
+            elif self.stack.currentIndex() == 0:
+                self.home.reload()
 
     # --- Import/Export (Adatok menü) ---
     def export_db(self) -> None:

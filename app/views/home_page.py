@@ -15,10 +15,16 @@ from PySide6.QtWidgets import (
 
 # ---- Helper függvények -----
 
-def _group_latest_by_title(rows: list[dict], limit: int = 10) -> list[dict]:
+def _group_latest_by_title(rows: list[dict], limit: int = 20) -> list[dict]:
+    """
+    rows: már "legújabb elöl" sorrendben (pl. DatabaseManager.fetch_recent()).
+    Egy címhez (pl. sorozat évadai, film részei) egy kártya jár - a
+    legfrissebb sora a mérvadó, a borítót viszont a régebbi sorokból is
+    átvesszük, ha a legfrissebbnél nincs borító.
+    """
     grouped: dict[str, dict] = {}
 
-    for row in reversed(rows):
+    for row in rows:
         title = (row.get("title") or "").strip()
         if not title:
             continue
@@ -195,8 +201,8 @@ class HomePage(QWidget):
     def reload(self) -> None:
         self._clear_content()
 
-        rows = self.dbm.fetch_all()
-        latest = _group_latest_by_title(rows, limit=10)
+        rows = self.dbm.fetch_recent(days=7)
+        latest = _group_latest_by_title(rows)
 
 
         self._add_section("Legutóbb hozzáadott", latest)

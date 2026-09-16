@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import sqlite3
+from datetime import datetime, timedelta
 from typing import Any
 
 ALLOWED_COLS = [
@@ -40,6 +41,7 @@ ALLOWED_COLS = [
     "notes",
     "storage_breakdown",
     "total_size_gb",
+    "created_at",
 ]
 
 
@@ -386,7 +388,8 @@ class DatabaseManager:
             audio_bitrate INTEGER,
             notes TEXT,
             storage_breakdown TEXT,
-            total_size_gb REAL
+            total_size_gb REAL,
+            created_at TEXT
         );
         """
         try:
@@ -404,6 +407,7 @@ class DatabaseManager:
         self._migrate_add_genre_cols()
         self._migrate_add_new_cols()
         self._migrate_seasonal_type_values()
+        self._migrate_add_created_at_col()
 
 
         cur.execute("CREATE INDEX IF NOT EXISTS idx_movies_title ON movies(title)")
@@ -560,6 +564,27 @@ class DatabaseManager:
         cur.close()
 
 
+    def _migrate_add_created_at_col(self) -> None:
+        """
+        Hozzáadja a 'created_at' oszlopot, ha hiányzik (régi adatbázisok).
+        A meglévő sorok NULL-t kapnak (nem "hozzáadva most" -> nem jelennek meg
+        a Kezdőoldal "Legutóbb hozzáadott" listájában), csak az ezután beszúrt
+        sorok kapnak automatikusan időbélyeget (lásd insert()).
+        """
+        cur = self.conn.cursor()
+        cur.execute("PRAGMA table_info(movies)")
+        cols = {r[1] for r in cur.fetchall()}
+
+        if "created_at" not in cols:
+            try:
+                cur.execute("ALTER TABLE movies ADD COLUMN created_at TEXT")
+            except sqlite3.OperationalError:
+                pass
+
+        self.conn.commit()
+        cur.close()
+
+
 
 
 
@@ -694,6 +719,61 @@ class DatabaseManager:
             self._enrich_row_for_ui(r)
         return rows
 
+    def fetch_recent(self, days: int = 7) -> list[dict[str, Any]]:
+        """
+        A(z utóbbi 'days' napban) hozzáadott sorok, legújabb elöl.
+        A 'created_at' nélküli (régi, migráció előtti) sorok sosem
+        számítanak "legutóbb hozzáadottnak".
+        """
+        cutoff = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+
+        cur = self.conn.cursor()
+        cur.execute(
+            """
+            SELECT id,
+                    type,
+                    title,
+                    part,
+                    year,
+                    end_year,
+                    is_completed,
+                    is_seasonal,
+                    seasonal_type,
+                    genre,
+                    genre_general,
+                    genre_official,
+                    duration,
+                    size,
+                    storage_location,
+                    format_type,
+                    format, director,
+                    audio_tracks,
+                    subtitle_tracks,
+                    episode_title,
+                    provider,
+                    parts_count,
+                    seasonal_tag,
+                    cover_path,
+                    video_codec,
+                    hdr_type,
+                    audio_codec,
+                    audio_bitrate,
+                    notes,
+                    storage_breakdown,
+                    total_size_gb,
+                    created_at
+            FROM movies
+            WHERE created_at IS NOT NULL AND created_at >= ?
+            ORDER BY created_at DESC, id DESC
+            """,
+            (cutoff,),
+        )
+        rows = [dict(r) for r in cur.fetchall()]
+        cur.close()
+        for r in rows:
+            self._enrich_row_for_ui(r)
+        return rows
+
 
 
     def get_by_id(self, movie_id: int) -> dict | None:
@@ -734,6 +814,11 @@ class DatabaseManager:
         # Ha a hívó nem ad seasonal_type-ot, állítsuk "none"-ra
         if "seasonal_type" not in row or not (row.get("seasonal_type") or "").strip():
             row["seasonal_type"] = "none"
+
+        # --- Hozzáadás időbélyege (Kezdőoldal "Legutóbb hozzáadott" listához) ---
+        existing_created_at = row.get("created_at")
+        if not (str(existing_created_at).strip() if existing_created_at else ""):
+            row["created_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
         _normalize_alias_fields(row)
         _ensure_storage_fields(row)
