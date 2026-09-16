@@ -3,6 +3,15 @@ set -euo pipefail
 
 PACKAGE_NAME="filmek-adatbazis"
 
+
+# Ha a build-select.sh egy git ágból hívta ezt a szkriptet (BUILD_BRANCH),
+# és az nem a 'main', a kimeneti fájlnév kap egy "-<ág>" utótagot,
+# hogy a teszt-buildek ne keveredjenek a stabil kiadással.
+OUTPUT_SUFFIX=""
+if [[ -n "${BUILD_BRANCH:-}" && "$BUILD_BRANCH" != "main" ]]; then
+    OUTPUT_SUFFIX="-${BUILD_BRANCH}"
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
@@ -73,7 +82,7 @@ find "$PACKAGE_DIR" -type f -name "*.pyo" -delete
 # Csomag építése
 # A kimeneti fájl MINDIG fix nevű, verziószám nélkül,
 # hogy a weboldali/APT letöltési linket soha ne kelljen módosítani.
-OUTPUT_FILE="$DIST_DIR/${PACKAGE_NAME}.deb"
+OUTPUT_FILE="$DIST_DIR/${PACKAGE_NAME}${OUTPUT_SUFFIX}.deb"
 
 
 dpkg-deb --root-owner-group --build "$PACKAGE_DIR" "$OUTPUT_FILE"
