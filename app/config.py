@@ -35,7 +35,10 @@ from pathlib import Path
 
 # ---------------- Alap adatok ----------------
 
-APP_NAME = "FilmekAdatbazis"  # ez kerül: ~/.local/share/Filmekadatbazis/FilmekAdatbázis/
+# Előzetes (preview) build esetén a csomagoló szkript külön adatmappa-nevet
+# állíthat be (FILMEK_DATA_DIR_NAME környezeti változó), hogy a preview build
+# ne nyúljon a stabil verzió film-adatbázisához.
+APP_NAME = os.environ.get("FILMEK_DATA_DIR_NAME", "FilmekAdatbazis")  # ez kerül: ~/.local/share/<APP_NAME>/
 APP_DISPLAY_NAME = "Filmek Adatbázis"
 
 APP_VERSION = "10.2.1"
