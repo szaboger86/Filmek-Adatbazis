@@ -180,7 +180,8 @@ def _enrich_movie_with_parts(parent: Any, movie: dict[str, Any]) -> None:
       movie["_parts_count_found"]
     """
     try:
-        if (movie.get("type") or "").strip() != "film":
+        row_type = (movie.get("type") or "").strip().lower()
+        if row_type not in ("film", "sorozat"):
             return
 
         title = (movie.get("title") or "").strip()
@@ -196,13 +197,13 @@ def _enrich_movie_with_parts(parent: Any, movie: dict[str, Any]) -> None:
             # Ne szűrjünk part-ra itt – a part lehet NULL/0 régi adatoknál
             cur.execute(
                 """
-                SELECT id, part, year, size, storage_location, parts_count
+                SELECT id, part, year, size, storage_location, parts_count, episodes_count
                 FROM movies
-                WHERE type='film'
+                WHERE type=?
                   AND TRIM(title) = TRIM(?) COLLATE NOCASE
                 ORDER BY id
                 """,
-                (title,),
+                (row_type, title),
             )
             rows = cur.fetchall()
         finally:
@@ -224,7 +225,7 @@ def _enrich_movie_with_parts(parent: Any, movie: dict[str, Any]) -> None:
         any_row_parts_count = any(_to_int(r[5]) > 1 for r in rows)
         any_has_part = any(_to_int(r[1]) > 0 for r in rows)
 
-        if not (any_has_part or movie_parts_count > 1 or any_row_parts_count):
+        if row_type == "film" and not (any_has_part or movie_parts_count > 1 or any_row_parts_count):
             # ugyanaz a cím többször, de nincs part/parts_count jelzés → ne csoportosítsunk
             return
 
@@ -246,7 +247,7 @@ def _enrich_movie_with_parts(parent: Any, movie: dict[str, Any]) -> None:
         # Szintetikus sorszám, ha nincs part
         synth = 1
 
-        for rid, part, year, size, loc, pcount in rows_sorted:
+        for rid, part, year, size, loc, pcount, ecount in rows_sorted:
             part_i = _to_int(part)
             if part_i <= 0:
                 part_i = synth
@@ -259,6 +260,7 @@ def _enrich_movie_with_parts(parent: Any, movie: dict[str, Any]) -> None:
                     "year": year,
                     "size": size,
                     "storage_location": loc,
+                    "episodes_count": ecount,
                 }
             )
 
@@ -690,6 +692,7 @@ class ModernDetailDialog(QDialog):
                 return
             layout.addWidget(InfoRow(label, str(val)))
 
+        add("Eredeti cím:", "orig_title")
         add("Műfaj (általános):", "genre_general")
         add("Műfaj (részletes):", "genre_official")
         if not (movie.get("genre_general") or movie.get("genre_official")):
@@ -725,7 +728,8 @@ class ModernDetailDialog(QDialog):
             box_lay.setContentsMargins(0, 0, 0, 0)
             box_lay.setSpacing(6)
 
-            box_lay.addWidget(QLabel("Részek:"))
+            is_series = (movie.get("type") or "").strip().lower() == "sorozat"
+            box_lay.addWidget(QLabel("Évadok:" if is_series else "Részek:"))
             for r in parts_rows:
                 if not isinstance(r, dict):
                     continue
@@ -734,11 +738,16 @@ class ModernDetailDialog(QDialog):
                 size = (r.get("size") or "").strip()
                 loc = (r.get("storage_location") or "").strip()
 
-                part_txt = f"{part}. rész" if part not in (None, "", 0) else "Rész"
+                unit = "évad" if is_series else "rész"
+                part_txt = f"{part}. {unit}" if part not in (None, "", 0) else unit.capitalize()
                 size_txt = size if size else "—"
                 loc_txt = loc if loc else "—"
 
-                lbl = QLabel(f"{part_txt} — {size_txt} — {loc_txt}")
+                tv = r.get("_tv_playable")
+                tv_txt = "" if tv is None else f" — 📺 TV: {'Igen' if tv else 'Nem'}"
+                ep = r.get("episodes_count")
+                ep_txt = f" — {ep} rész" if is_series and ep not in (None, "", 0) else ""
+                lbl = QLabel(f"{part_txt}{ep_txt} — {size_txt} — {loc_txt}{tv_txt}")
                 lbl.setWordWrap(True)
                 lbl.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
                 box_lay.addWidget(lbl)
@@ -747,8 +756,23 @@ class ModernDetailDialog(QDialog):
 
         add("Tárolás / hely:", "storage_location")
 
+        tv_playable = movie.get("_tv_playable")
+        if tv_playable is not None:
+            layout.addWidget(InfoRow("Lejátszható TV-n:", "Igen" if tv_playable else "Nem"))
+
         add("Szolgáltató:", "provider")
         add("Rendező:", "director")
+        add("Szereplők:", "actors")
+        add("IMDB:", "imdb")
+
+        if movie.get("watched"):
+            layout.addWidget(InfoRow("Megnézve:", "Igen"))
+        else:
+            layout.addWidget(InfoRow("Megnézve:", "Nem"))
+
+        rating = movie.get("rating")
+        if rating not in (None, "", 0):
+            layout.addWidget(InfoRow("Értékelés:", f"{rating} / 10"))
 
         is_completed = movie.get("is_completed")
         if is_completed is not None and is_completed != "":
@@ -877,6 +901,20 @@ def open_details_dialog(parent: QWidget, movie: dict, *, style: str = "modern") 
             "type=",
             (movie_copy.get("type") or "").strip(),
         )
+
+    dbm_for_tv = getattr(real_parent, "dbm", None)
+    if dbm_for_tv is not None:
+        try:
+            movie_copy["_tv_playable"] = dbm_for_tv.tv_playable_for(
+                movie_copy.get("storage_location") or ""
+            )
+            for pr in movie_copy.get("_parts_rows") or []:
+                if isinstance(pr, dict):
+                    pr["_tv_playable"] = dbm_for_tv.tv_playable_for(
+                        pr.get("storage_location") or ""
+                    )
+        except Exception:
+            movie_copy["_tv_playable"] = None
 
     dlg = ModernDetailDialog(movie_copy, parent=real_parent)
 

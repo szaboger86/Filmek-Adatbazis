@@ -3,6 +3,7 @@
 # python -c "from PySide6.QtCore import QSettings; s = QSettings('Filmekadatbazis', 'FilmekAdatbazis'); s.remove('db_path'); s.sync(); print('torolve')"
 
 import json
+import unicodedata
 import logging
 import re
 import sqlite3
@@ -42,6 +43,12 @@ ALLOWED_COLS = [
     "storage_breakdown",
     "total_size_gb",
     "created_at",
+    "orig_title",
+    "actors",
+    "imdb",
+    "watched",
+    "rating",
+    "episodes_count",
 ]
 
 
@@ -345,6 +352,49 @@ class DatabaseManager:
             self.conn.close()
             self.conn = None
 
+    # --- Tárolók ---
+    def list_storages(self) -> list[dict[str, Any]]:
+        cur = self.conn.cursor()
+        cur.execute("SELECT id, name, filesystem, tv_playable FROM storages ORDER BY name COLLATE NOCASE")
+        rows = [dict(r) for r in cur.fetchall()]
+        cur.close()
+        return rows
+
+    @staticmethod
+    def _norm_storage_name(text: str) -> str:
+        """Összehasonlításhoz: kisbetű, ékezet nélkül, szóköz és vezető '/' nélkül."""
+        t = unicodedata.normalize("NFKD", text or "")
+        t = "".join(c for c in t if not unicodedata.combining(c)).lower()
+        return t.replace(" ", "").lstrip("/")
+
+    def tv_playable_for(self, location: str) -> bool | None:
+        """
+        A film "Tárolás / hely" szövege alapján megmondja, lejátszható-e TV-n.
+        - True/False: ha legalább egy ismert tárolót felismer (több, vesszővel
+          elválasztott hely esetén akkor True, ha az összes ismert lejátszható)
+        - None: ha egyik tárolót sem ismeri fel (pl. online szolgáltató, NAS, üres)
+        """
+        known = {self._norm_storage_name(r["name"]): bool(r["tv_playable"]) for r in self.list_storages()}
+        results = []
+        for part in (location or "").split(","):
+            key = self._norm_storage_name(part.strip())
+            if key in known:
+                results.append(known[key])
+        if not results:
+            return None
+        return all(results)
+
+    def add_storage(self, name: str, filesystem: str, tv_playable: bool) -> int:
+        cur = self.conn.cursor()
+        cur.execute(
+            "INSERT INTO storages (name, filesystem, tv_playable) VALUES (?, ?, ?)",
+            (name.strip(), filesystem, 1 if tv_playable else 0),
+        )
+        self.conn.commit()
+        new_id = cur.lastrowid
+        cur.close()
+        return new_id
+
     def _enable_fk(self) -> None:
         cur = self.conn.cursor()
         cur.execute("PRAGMA foreign_keys = ON;")
@@ -389,7 +439,13 @@ class DatabaseManager:
             notes TEXT,
             storage_breakdown TEXT,
             total_size_gb REAL,
-            created_at TEXT
+            created_at TEXT,
+            orig_title TEXT,
+            actors TEXT,
+            imdb TEXT,
+            watched INTEGER DEFAULT 0,
+            rating INTEGER,
+            episodes_count INTEGER
         );
         """
         try:
@@ -398,6 +454,16 @@ class DatabaseManager:
             print("DB schema error:", e)
             print(sql)
             raise
+        self.conn.commit()
+
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS storages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                filesystem TEXT NOT NULL,
+                tv_playable INTEGER NOT NULL DEFAULT 0
+            )
+        """)
         self.conn.commit()
 
 
@@ -519,6 +585,24 @@ class DatabaseManager:
 
         if "total_size_gb" not in cols:
             migrations.append("ALTER TABLE movies ADD COLUMN total_size_gb REAL")
+
+        if "orig_title" not in cols:
+            migrations.append("ALTER TABLE movies ADD COLUMN orig_title TEXT")
+
+        if "actors" not in cols:
+            migrations.append("ALTER TABLE movies ADD COLUMN actors TEXT")
+
+        if "imdb" not in cols:
+            migrations.append("ALTER TABLE movies ADD COLUMN imdb TEXT")
+
+        if "watched" not in cols:
+            migrations.append("ALTER TABLE movies ADD COLUMN watched INTEGER DEFAULT 0")
+
+        if "rating" not in cols:
+            migrations.append("ALTER TABLE movies ADD COLUMN rating INTEGER")
+
+        if "episodes_count" not in cols:
+            migrations.append("ALTER TABLE movies ADD COLUMN episodes_count INTEGER")
 
 
         for sql in migrations:
@@ -707,6 +791,12 @@ class DatabaseManager:
                     audio_codec,
                     audio_bitrate,
                     notes,
+                    orig_title,
+                    actors,
+                    imdb,
+                    watched,
+                    rating,
+                    episodes_count,
                     storage_breakdown,
                     total_size_gb
             FROM movies
@@ -759,6 +849,12 @@ class DatabaseManager:
                     audio_codec,
                     audio_bitrate,
                     notes,
+                    orig_title,
+                    actors,
+                    imdb,
+                    watched,
+                    rating,
+                    episodes_count,
                     storage_breakdown,
                     total_size_gb,
                     created_at
@@ -802,6 +898,7 @@ class DatabaseManager:
                     audio_tracks, subtitle_tracks, episode_title, provider,
                     parts_count, seasonal_tag, cover_path, video_codec, hdr_type,
                     audio_codec, audio_bitrate, notes, storage_breakdown, total_size_gb,
+                    orig_title, actors, imdb, watched, rating, episodes_count,
                     created_at
                 FROM movies
                 WHERE LOWER(seasonal_type) IN ({placeholders})
@@ -815,6 +912,22 @@ class DatabaseManager:
             self._enrich_row_for_ui(r)
         return rows
 
+
+    def fetch_group_rows(self, title: str, item_type: str) -> list[dict[str, Any]]:
+        """Egy cím összes sora (film részei / sorozat évadai), rész szerint rendezve."""
+        cur = self.conn.cursor()
+        try:
+            cur.execute(
+                """
+                SELECT * FROM movies
+                WHERE type = ? AND TRIM(title) = TRIM(?) COLLATE NOCASE
+                ORDER BY COALESCE(part, 0), id
+                """,
+                (item_type, title),
+            )
+            return [dict(r) for r in cur.fetchall()]
+        finally:
+            cur.close()
 
     def get_by_id(self, movie_id: int) -> dict | None:
         cur = self.conn.cursor()

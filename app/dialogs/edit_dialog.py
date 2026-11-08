@@ -11,6 +11,8 @@ from typing import Any
 
 from config import COVER_DIR, ensure_cover_in_dir, resolve_cover_path
 from db import DatabaseManager
+from utils.utils import parse_size_to_gb
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -27,6 +29,10 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -66,6 +72,21 @@ class EditDialog(QDialog):
         self.preset = preset or {}
         self.setWindowTitle("Szerkesztés" if row else "Új hozzáadása")
 
+        # Csoportos mód: többrészes film / sorozat (évadok). Ilyenkor az általános
+        # adatok az összes részre érvényesek, a rész-specifikus adatok táblázatban
+        # szerkeszthetők (egy sor = egy rész / évad).
+        self._group_rows: list[dict[str, Any]] = []
+        self._group_mode = False
+        if row and row.get("id"):
+            rtype = (row.get("type") or "").strip().lower()
+            rows = db.fetch_group_rows(row.get("title") or "", rtype)
+            multi_film = rtype == "film" and (
+                len(rows) > 1 or int(row.get("parts_count") or 1) > 1
+            )
+            if rows and (rtype == "sorozat" or multi_film):
+                self._group_rows = rows
+                self._group_mode = True
+
         # --- ÚJ: borító elérési út (ha a row-ban már van ilyen mező) ---
         self._cover_path: str | None = None
         if self.row is not None:
@@ -98,45 +119,109 @@ class EditDialog(QDialog):
             # „Új rész ehhez” esetén ne lehessen átírni a főcímet
             self.title_edit.setReadOnly(True)
 
-        self.part_edit = QLineEdit(
-            "" if not self.row or self.row.get("part") is None else str(self.row.get("part"))
-        )
-        self.year_edit = QLineEdit(
-            "" if not self.row or self.row.get("year") is None else str(self.row.get("year"))
-        )
-        self.episode_title_edit = QLineEdit(
-            "" if not self.row else (self.row.get("episode_title") or "")
-        )
-        self.genre_edit = QLineEdit("" if not self.row else (self.row.get("genre") or ""))
-        self.duration_edit = QLineEdit("" if not self.row else (self.row.get("duration") or ""))
-        self.size_edit = QLineEdit("" if not self.row else (self.row.get("size") or ""))
-        self.storage_edit = QLineEdit(
-            "" if not self.row else (self.row.get("storage_location") or "")
-        )
-        self.fmt_type_edit = QLineEdit("" if not self.row else (self.row.get("format_type") or ""))
-        self.fmt_edit = QLineEdit("" if not self.row else (self.row.get("format") or ""))
-        self.ed_audio = QLineEdit("" if not self.row else (self.row.get("audio_tracks") or ""))
-        self.ed_subs = QLineEdit("" if not self.row else (self.row.get("subtitle_tracks") or ""))
+        r = self.row or {}
 
-        # --- meglévő mezők ugyanabban a sorrendben ---
-        form.addRow("Hangsáv(ok):", self.ed_audio)
-        form.addRow("Felirat(ok):", self.ed_subs)
+        def txt(key: str) -> str:
+            v = r.get(key)
+            return "" if v is None else str(v)
 
-        # Online szolgáltató
-        self.ed_provider = QLineEdit("" if not self.row else (self.row.get("provider") or ""))
-        form.addRow("Szolgáltató (online):", self.ed_provider)
+        self.part_edit = QLineEdit(txt("part"))
+        self.year_edit = QLineEdit(txt("year"))
+        self.episode_title_edit = QLineEdit(txt("episode_title"))
+        self.orig_title_edit = QLineEdit(txt("orig_title"))
+        self.genre_edit = QLineEdit(txt("genre"))
+        self.duration_edit = QLineEdit(txt("duration"))
+        self.size_edit = QLineEdit(txt("size"))
+        self.storage_edit = QLineEdit(txt("storage_location"))
+        self.fmt_type_edit = QLineEdit(txt("format_type"))
+        self.fmt_edit = QLineEdit(txt("format"))
+        self.ed_audio = QLineEdit(txt("audio_tracks"))
+        self.ed_subs = QLineEdit(txt("subtitle_tracks"))
+        self.ed_provider = QLineEdit(txt("provider"))
+        self.director_edit = QLineEdit(txt("director"))
+        self.actors_edit = QLineEdit(txt("actors"))
+        self.imdb_edit = QLineEdit(txt("imdb"))
+        self.chk_watched = QCheckBox("Már megnézve")
+        self.chk_watched.setChecked(bool(r.get("watched")))
+        self.rating_spin = QSpinBox()
+        self.rating_spin.setRange(0, 10)
+        self.rating_spin.setSpecialValueText("Nincs megadva")
+        self.rating_spin.setValue(int(r.get("rating") or 0))
+        self.notes_edit = QTextEdit()
+        self.notes_edit.setPlainText(txt("notes"))
+        self.notes_edit.setMinimumHeight(70)
 
-        form.addRow("Típus:", self.type_cb)
-        form.addRow("Cím:", self.title_edit)
-        form.addRow("Rész/Évad (szám):", self.part_edit)
-        form.addRow("Rész címe (opcionális):", self.episode_title_edit)
-        form.addRow("Év (szám):", self.year_edit)
-        form.addRow("Műfaj:", self.genre_edit)
-        form.addRow("Időtartam:", self.duration_edit)
-        form.addRow("Méret:", self.size_edit)
-        form.addRow("Tárolás:", self.storage_edit)
-        form.addRow("Felbontás:", self.fmt_type_edit)
-        form.addRow("Formátum:", self.fmt_edit)
+        # Sorozat: kezdő év + befejezés éve
+        self.chk_finished = QCheckBox("Befejezett sorozat")
+        self.chk_finished.setChecked(bool(r.get("is_completed")))
+        self.end_year_edit = QLineEdit(txt("end_year"))
+        self.chk_finished.toggled.connect(self.end_year_edit.setEnabled)
+        self.end_year_edit.setEnabled(self.chk_finished.isChecked())
+
+        # Sorozatban nincs Időtartam / Méret a sorozat szintjén, de évadonként
+        # (egy sor = egy évad) szerkeszthető marad.
+        # A sorokat rögzítjük, hogy a típus váltásakor ki/be lehessen kapcsolni.
+        self._film_rows: list[QWidget] = []
+        self._series_rows: list[QWidget] = []
+
+        def add(label: str, widget, kind: str = "common") -> None:
+            form.addRow(label, widget)
+            if kind == "film":
+                self._film_rows.append(widget)
+            elif kind == "series":
+                self._series_rows.append(widget)
+
+        self._form = form
+
+        add("Típus:", self.type_cb)
+        add("Cím:", self.title_edit)
+        add("Eredeti cím:", self.orig_title_edit)
+
+        # --- film ág ---
+        add("Rész (szám):", self.part_edit, "film")
+        add("Rész címe (opcionális):", self.episode_title_edit, "film")
+        add("Év:", self.year_edit, "film")
+
+        # --- sorozat ág ---
+        self.season_edit = QLineEdit(txt("part"))
+        self.season_title_edit = QLineEdit(txt("episode_title"))
+        self.start_year_edit = QLineEdit(txt("year"))
+        add("Évad (szám):", self.season_edit, "series")
+        add("Évad címe (opcionális):", self.season_title_edit, "series")
+        add("Kezdő év:", self.start_year_edit, "series")
+        add("Befejezés:", self.chk_finished, "series")
+        add("Befejezés éve:", self.end_year_edit, "series")
+        self.seasons_spin = QSpinBox()
+        self.seasons_spin.setRange(1, 99)
+        self.seasons_spin.setValue(max(1, len(self._group_rows)))
+        self.seasons_spin.valueChanged.connect(self._on_seasons_count_changed)
+        add("Évadok száma:", self.seasons_spin, "series")
+
+        add("Műfaj:", self.genre_edit)
+        add("Időtartam:", self.duration_edit)
+        add("Méret:", self.size_edit)
+        add("Tárolás:", self.storage_edit)
+        add("Szolgáltató (online):", self.ed_provider)
+        add("Felbontás:", self.fmt_type_edit)
+        add("Formátum:", self.fmt_edit)
+        add("Hangsáv(ok):", self.ed_audio)
+        add("Felirat(ok):", self.ed_subs)
+        add("Rendező:", self.director_edit)
+        add("Szereplők:", self.actors_edit)
+        add("IMDB:", self.imdb_edit)
+        add("", self.chk_watched)
+        add("Értékelés (0–10):", self.rating_spin)
+        add("Megjegyzés:", self.notes_edit)
+
+        self._part_specific_rows: list[QWidget] = [
+            self.part_edit, self.episode_title_edit, self.season_edit, self.season_title_edit,
+            self.duration_edit, self.size_edit, self.storage_edit, self.ed_audio, self.ed_subs,
+        ]
+        if self._group_mode:
+            self._build_parts_table(form)
+
+        self.type_cb.currentTextChanged.connect(self._apply_type_visibility)
+        self._apply_type_visibility()
 
         # --- ÚJ: borítókép blokk a form végén ---
         self._build_cover_section(form)
@@ -183,6 +268,253 @@ class EditDialog(QDialog):
             cancel_btn.setText("Mégse")
 
         main_layout.addWidget(btns)
+
+    def _is_series(self) -> bool:
+        return self.type_cb.currentText().strip().lower() == "sorozat"
+
+    def _apply_type_visibility(self) -> None:
+        """Film / sorozat ág: a nem releváns sorok elrejtése."""
+        series = self._is_series()
+        for w in self._film_rows:
+            self._form.setRowVisible(w, not series)
+        for w in self._series_rows:
+            self._form.setRowVisible(w, series)
+        if self._group_mode:
+            # Rész-specifikus mezők a táblázatban vannak, nem külön sorokban.
+            for w in self._part_specific_rows:
+                self._form.setRowVisible(w, False)
+            unit = "Évadok" if series else "Részek"
+            self.parts_group.setTitle(f"{unit} (rész-specifikus adatok)")
+            self.parts_table.horizontalHeaderItem(0).setText("Évad" if series else "Rész")
+            self.parts_table.setColumnHidden(1, not series)  # Részek száma: csak sorozatnál
+            self.parts_assign_box.setVisible(True)
+            self._form.setRowVisible(self.seasons_spin, series)
+
+    # === RÉSZEK / ÉVADOK TÁBLÁZAT (csoportos mód) ===
+
+    PART_COLS = [
+        "Rész", "Részek száma", "Cím", "Időtartam", "Méret (GB)", "Tárolás",
+        "Hangsáv(ok)", "Felirat(ok)",
+    ]
+
+    def _build_parts_table(self, form: QFormLayout) -> None:
+        self.parts_group = QGroupBox("Részek")
+        lay = QVBoxLayout(self.parts_group)
+
+        self.parts_table = QTableWidget(0, len(self.PART_COLS))
+        self.parts_table.setHorizontalHeaderLabels(self.PART_COLS)
+        self.parts_table.horizontalHeader().setStretchLastSection(True)
+        self.parts_table.setMinimumHeight(180)
+        lay.addWidget(self.parts_table)
+
+        btns = QHBoxLayout()
+        self.btn_part_add = QPushButton("Új sor")
+        self.btn_part_del = QPushButton("Kijelölt sor törlése")
+        self.btn_part_add.clicked.connect(self._add_part_row)
+        self.btn_part_del.clicked.connect(self._remove_part_row)
+        btns.addWidget(self.btn_part_add)
+        btns.addWidget(self.btn_part_del)
+        btns.addStretch()
+        lay.addLayout(btns)
+
+        # Tárolás tömeges beállítása sorszám-tartományra (pl. 1-5 → 4_1 TB)
+        self.parts_assign_box = QWidget()
+        ab = QHBoxLayout(self.parts_assign_box)
+        ab.setContentsMargins(0, 0, 0, 0)
+        ab.addWidget(QLabel("Tárolás beállítása:"))
+        self.assign_range_edit = QLineEdit()
+        self.assign_range_edit.setPlaceholderText("pl. 1-5 vagy 1-3, 6")
+        self.assign_storage_cb = QComboBox()
+        self.assign_storage_cb.setEditable(True)
+        try:
+            self.assign_storage_cb.addItems([r["name"] for r in self.db.list_storages()])
+        except Exception:
+            pass
+        self.assign_storage_cb.setCurrentText("")
+        self.btn_assign = QPushButton("Beállít")
+        self.btn_assign.clicked.connect(self._assign_storage_to_range)
+        ab.addWidget(self.assign_range_edit, 1)
+        ab.addWidget(self.assign_storage_cb, 1)
+        ab.addWidget(self.btn_assign)
+        lay.addWidget(self.parts_assign_box)
+
+        self._deleted_ids: list[int] = []
+        for r in self._group_rows:
+            self._append_part_row(r)
+        form.addRow(self.parts_group)
+
+    @staticmethod
+    def _size_cell_text(size: Any) -> str:
+        gb = parse_size_to_gb(size)
+        if gb is None:
+            return str(size or "").strip()
+        return f"{gb:.2f}".rstrip("0").rstrip(".")
+
+    def _append_part_row(self, r: dict[str, Any] | None = None) -> None:
+        r = r or {}
+        t = self.parts_table
+        i = t.rowCount()
+        t.insertRow(i)
+        part = r.get("part")
+        if part in (None, "") and not r:
+            part = max(
+                [parse_first_int(t.item(k, 0).text()) or 0 for k in range(i)] or [0]
+            ) + 1
+        vals = [
+            "" if part in (None, "") else str(part),
+            "" if r.get("episodes_count") in (None, "") else str(r.get("episodes_count")),
+            r.get("episode_title") or "",
+            r.get("duration") or "",
+            self._size_cell_text(r.get("size")),
+            r.get("storage_location") or "",
+            r.get("audio_tracks") or "",
+            r.get("subtitle_tracks") or "",
+        ]
+        for c, v in enumerate(vals):
+            item = QTableWidgetItem(str(v))
+            if c == 0:
+                item.setData(Qt.UserRole, r.get("id"))  # meglévő sor azonosítója
+            t.setItem(i, c, item)
+
+    def _add_part_row(self) -> None:
+        self._append_part_row(None)
+        self._sync_spin_to_rows()
+
+    def _sync_spin_to_rows(self) -> None:
+        self.seasons_spin.blockSignals(True)
+        self.seasons_spin.setValue(max(1, self.parts_table.rowCount()))
+        self.seasons_spin.blockSignals(False)
+
+    def _on_seasons_count_changed(self, n: int) -> None:
+        """Évadok számának módosítása: a táblázat sorainak száma követi."""
+        t = self.parts_table
+        while t.rowCount() < n:
+            self._append_part_row(None)
+        while t.rowCount() > n:
+            last = t.rowCount() - 1
+            rid = t.item(last, 0).data(Qt.UserRole)
+            if rid:
+                self._deleted_ids.append(int(rid))
+            t.removeRow(last)
+
+    @staticmethod
+    def _parse_range_list(text: str) -> set[int]:
+        out: set[int] = set()
+        for chunk in re.split(r"[,;\s]+", text or ""):
+            if not chunk:
+                continue
+            m = re.fullmatch(r"(\d+)\s*[-–]\s*(\d+)", chunk)
+            if m:
+                a, b = int(m.group(1)), int(m.group(2))
+                out.update(range(min(a, b), max(a, b) + 1))
+            elif chunk.isdigit():
+                out.add(int(chunk))
+        return out
+
+    def _assign_storage_to_range(self) -> None:
+        nums = self._parse_range_list(self.assign_range_edit.text())
+        if not nums:
+            QMessageBox.information(self, "Tárolás", "Adj meg sorszámokat, pl. 1-5.")
+            return
+        storage = self.assign_storage_cb.currentText().strip()
+        t = self.parts_table
+        for i in range(t.rowCount()):
+            if parse_first_int(t.item(i, 0).text()) in nums:
+                t.item(i, 5).setText(storage)
+
+    def _remove_part_row(self) -> None:
+        row = self.parts_table.currentRow()
+        if row < 0:
+            return
+        rid = self.parts_table.item(row, 0).data(Qt.UserRole)
+        if rid:
+            self._deleted_ids.append(int(rid))
+        self.parts_table.removeRow(row)
+        self._sync_spin_to_rows()
+
+    def _collect_part_rows(self) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        t = self.parts_table
+        for i in range(t.rowCount()):
+            def cell(c: int, i: int = i) -> str:
+                it = t.item(i, c)
+                return it.text().strip() if it else ""
+
+            size_txt = cell(4)
+            try:
+                size = f"{float(size_txt.replace(',', '.')):g} GB" if size_txt else ""
+            except ValueError:
+                size = size_txt  # szabad szöveg (pl. "1.2 TB") változatlanul marad
+
+            out.append(
+                {
+                    "id": t.item(i, 0).data(Qt.UserRole) if t.item(i, 0) else None,
+                    "part": parse_first_int(cell(0)),
+                    "episodes_count": parse_first_int(cell(1)),
+                    "episode_title": cell(2),
+                    "duration": cell(3),
+                    "size": size,
+                    "storage_location": cell(5),
+                    "audio_tracks": cell(6),
+                    "subtitle_tracks": cell(7),
+                }
+            )
+        return out
+
+    def _save_group(self, general: dict[str, Any]) -> bool:
+        parts = self._collect_part_rows()
+        # hiányzó sorszámok pótlása sorrend szerint
+        used = {p["part"] for p in parts if p["part"]}
+        nxt = 1
+        for p in parts:
+            if not p["part"]:
+                while nxt in used:
+                    nxt += 1
+                p["part"] = nxt
+                used.add(nxt)
+        parts.sort(key=lambda p: p["part"])
+
+        if self._deleted_ids:
+            ans = QMessageBox.question(
+                self,
+                "Sorok törlése",
+                f"{len(self._deleted_ids)} rész/évad véglegesen törlődik. Folytatod?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if ans != QMessageBox.Yes:
+                return False
+
+        is_film = general["type"] == "film"
+        total = sum(
+            g for g in (parse_size_to_gb(p["size"]) for p in parts) if g is not None
+        )
+        breakdown = [
+            {
+                "part": p["part"],
+                "loc": p["storage_location"],
+                **({"size_gb": parse_size_to_gb(p["size"])} if parse_size_to_gb(p["size"]) is not None else {}),
+                **({"subtitle": p["episode_title"]} if p["episode_title"] else {}),
+            }
+            for p in parts
+        ]
+
+        for p in parts:
+            row = dict(general)
+            row.update({k: v for k, v in p.items() if k != "id"})
+            if is_film:
+                row["parts_count"] = len(parts)
+                row["storage_breakdown"] = breakdown
+            else:
+                row["total_size_gb"] = round(total, 2) if total else None
+            if p["id"]:
+                self.db.update(int(p["id"]), row)
+            else:
+                self.db.insert(row)
+
+        for rid in self._deleted_ids:
+            self.db.delete_by_id(rid)
+        return True
 
     # === BORÍTÓKÉP RÉSZ ===
 
@@ -309,32 +641,68 @@ class EditDialog(QDialog):
         seasonal_type = self._get_seasonal_type_from_ui()
         is_seasonal = 1 if seasonal_type != "none" else 0
 
-        row = {
+        series = self._is_series()
+        if series:
+            part_text = self.season_edit.text()
+            episode_title = self.season_title_edit.text().strip()
+            year_text = self.start_year_edit.text()
+        else:
+            part_text = self.part_edit.text()
+            episode_title = self.episode_title_edit.text().strip()
+            year_text = self.year_edit.text()
+
+        rating = self.rating_spin.value()
+        general = {
             "type": self.type_cb.currentText().strip(),
             "title": self.title_edit.text().strip(),
-            "part": parse_first_int(self.part_edit.text()),
-            "year": parse_first_int(self.year_edit.text()),
+            "orig_title": self.orig_title_edit.text().strip(),
+            "year": parse_first_int(year_text),
             "is_seasonal": is_seasonal,
             "seasonal_type": seasonal_type,
             "genre": self.genre_edit.text().strip(),
-            "duration": self.duration_edit.text().strip(),
-            "size": self.size_edit.text().strip(),
-            "storage_location": self.storage_edit.text().strip(),
             "format_type": self.fmt_type_edit.text().strip(),
             "format": self.fmt_edit.text().strip(),
-            "episode_title": self.episode_title_edit.text().strip(),
-            "audio_tracks": self.ed_audio.text().strip(),
-            "subtitle_tracks": self.ed_subs.text().strip(),
             "provider": self.ed_provider.text().strip(),
+            "director": self.director_edit.text().strip(),
+            "actors": self.actors_edit.text().strip(),
+            "imdb": self.imdb_edit.text().strip(),
+            "watched": 1 if self.chk_watched.isChecked() else 0,
+            "rating": rating if rating > 0 else None,
+            "notes": self.notes_edit.toPlainText().strip(),
+            # Filmnél nincs befejezési év / "befejezett" jelölés.
+            "end_year": (
+                parse_first_int(self.end_year_edit.text()) if series and self.chk_finished.isChecked() else None
+            ),
+            "is_completed": 1 if series and self.chk_finished.isChecked() else 0,
         }
+
+        if not general["title"]:
+            QMessageBox.warning(self, "Hiányzó mező", "A Cím mező kötelező.")
+            return
+
+        if self._group_mode:
+            general["cover_path"] = ensure_cover_in_dir(self._cover_path)
+            if not self._save_group(general):
+                return
+            self.accept()
+            return
+
+        row = dict(general)
+        row.update(
+            {
+                "part": parse_first_int(part_text),
+                "duration": self.duration_edit.text().strip(),
+                "size": self.size_edit.text().strip(),
+                "storage_location": self.storage_edit.text().strip(),
+                "episode_title": episode_title,
+                "audio_tracks": self.ed_audio.text().strip(),
+                "subtitle_tracks": self.ed_subs.text().strip(),
+            }
+        )
 
         # --- Opcionális: borítókép mentése, ha a régi row-ban már volt ilyen mező ---
         if self.row is not None and "cover_path" in self.row:
             row["cover_path"] = ensure_cover_in_dir(self._cover_path)
-        if not row["title"]:
-            QMessageBox.warning(self, "Hiányzó mező", "A Cím mező kötelező.")
-            return
-
         if self.row and self.row.get("id"):
             self.db.update(self.row["id"], row)
         else:

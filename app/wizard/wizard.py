@@ -254,6 +254,9 @@ class AddItemWizard(QWizard):
                 "cover_path": cover_path,
                 "parts_count": int(self.property("parts_count") or 1),
                 "storage_breakdown": self.property("storage_breakdown") or [],
+                "director": str(self.field("director") or "").strip(),
+                "notes": str(self.field("notes") or "").strip(),
+                **self._extra_page_fields(),
             }
             return row
 
@@ -305,8 +308,29 @@ class AddItemWizard(QWizard):
             "subtitle_tracks": "",
             "provider": "",
             "cover_path": cover_path,
+            "director": str(self.field("director") or "").strip(),
+            # Megjegyzés: az "Egyéb adatok" oldal mezője, ennek hiányában a
+            # sorozat-alapadatok oldalon megadott megjegyzés.
+            "notes": (
+                str(self.field("notes") or "").strip()
+                or str(self.property("series_notes") or "").strip()
+            ),
+            **self._extra_page_fields(),
+            "end_year": parse_first_int(self.property("series_end_year")) or None,
+            "is_completed": 1 if self.property("series_finished") else 0,
         }
         return row
+
+    def _extra_page_fields(self) -> dict[str, Any]:
+        """Az "Egyéb adatok" és az alapadat oldalak további mezői (film + sorozat)."""
+        rating = int(self.field("rating") or 0)
+        return {
+            "orig_title": str(self.field("orig_title") or "").strip(),
+            "actors": str(self.field("actors") or "").strip(),
+            "imdb": str(self.field("imdb") or "").strip(),
+            "watched": 1 if bool(self.field("watched")) else 0,
+            "rating": rating if rating > 0 else None,
+        }
 
     def get_seasonal_type(self) -> str:
         """Karácsonyi / Szilveszteri / mindkettő / egyik sem."""

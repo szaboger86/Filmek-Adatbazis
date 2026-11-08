@@ -58,6 +58,7 @@ from themes.theme_utils import apply_theme_from_settings
 from views.home_page import HomePage
 from views.list_view import ListViewWidget
 from views.movie_card import MovieCard
+from views.storages_page import StoragesPage
 from wizard.import_export_wizard import ExportWizard, ImportWizard
 from wizard.wizard import AddItemWizard
 
@@ -187,6 +188,8 @@ class MainWindow(QMainWindow):
         self.btn_db = QPushButton("Adatbázis")
         left.addWidget(self.btn_home)
         left.addWidget(self.btn_db)
+        self.btn_storages = QPushButton("Tárolók")
+        left.addWidget(self.btn_storages)
         left.addStretch()
         root.addLayout(left)
 
@@ -429,9 +432,14 @@ class MainWindow(QMainWindow):
         # DB oldal a fő stack-be
         self.stack.addWidget(self.db_page)
 
+        # --- Tárolók oldal (index 2) ---
+        self.storages_page = StoragesPage(self.dbm, parent=self)
+        self.stack.addWidget(self.storages_page)
+
         # Navigáció akciók
         self.btn_home.clicked.connect(self.show_home)
         self.btn_db.clicked.connect(self.show_db)
+        self.btn_storages.clicked.connect(self.show_storages)
 
         # Start
         self.stack.setCurrentIndex(0)
@@ -533,6 +541,11 @@ class MainWindow(QMainWindow):
         # nem csak a következő adatbázis-módosításkor.
         self.stack.setCurrentIndex(0)
         self.home.reload()
+
+    # --- Tárolók oldal megjelenítése ---
+    def show_storages(self) -> None:
+        self.stack.setCurrentIndex(2)
+        self.storages_page.reload()
 
     # --- Adatbázis oldal megjelenítése ---
     def show_db(self) -> None:
