@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from config import resolve_cover_path
-from utils.utils import format_duration, parse_duration_minutes
+from utils.utils import format_duration, parse_dub_voices, parse_duration_minutes
 from PySide6.QtCore import QDateTime, Qt, QTimer, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
@@ -417,6 +417,51 @@ class ModernAudioTab(QWidget):
         layout.addStretch(1)
 
 
+class ModernDubTab(QWidget):
+    """Szinkronhangok fül: főszereplők – színész – magyar hang."""
+
+    def __init__(self, movie: Mapping[str, Any], parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(12)
+
+        title_lbl = QLabel("Szinkronhangok (főszereplők)")
+        title_lbl.setObjectName("detailsSectionTitle")
+        layout.addWidget(title_lbl)
+
+        rows = parse_dub_voices(movie.get("dub_voices"))
+        if not rows:
+            hint = QLabel(
+                "Nincs megadva szinkronhang.\n"
+                "A Szerkesztés… gombbal vihetők fel a főszereplők és magyar hangjuk."
+            )
+            hint.setObjectName("detailsPartsCell")
+            hint.setWordWrap(True)
+            layout.addWidget(hint)
+            layout.addStretch(1)
+            return
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(28)
+        grid.setVerticalSpacing(8)
+        for c, h in enumerate(("Szereplő", "Színész", "Magyar hang")):
+            hl = QLabel(h)
+            hl.setObjectName("detailsPartsHeader")
+            grid.addWidget(hl, 0, c)
+        for i, r in enumerate(rows, start=1):
+            for c, key in enumerate(("character", "actor", "voice")):
+                lbl = QLabel(r.get(key) or "—")
+                lbl.setObjectName("detailsPartsCell")
+                lbl.setTextInteractionFlags(
+                    Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard
+                )
+                grid.addWidget(lbl, i, c)
+        grid.setColumnStretch(3, 1)
+        layout.addLayout(grid)
+        layout.addStretch(1)
+
+
 class ModernNotesTab(QWidget):
     """
     Megjegyzések tab:
@@ -696,12 +741,14 @@ class ModernDetailDialog(QDialog):
         self.tab_overview = self._build_overview_tab(m)
         self.tab_video = ModernVideoTab(m, parent=self.tabs)
         self.tab_audio = ModernAudioTab(m, parent=self.tabs)
+        self.tab_dub = ModernDubTab(m, parent=self.tabs)
         self.tab_notes = ModernNotesTab(m, parent=self.tabs)
         self.tab_tech = ModernTechnicalTab(m, parent=self.tabs)
 
         self.tabs.addTab(self._scrolled(self.tab_overview), "Áttekintés")
         self.tabs.addTab(self._scrolled(self.tab_video), "Videó")
         self.tabs.addTab(self._scrolled(self.tab_audio), "Hang / felirat")
+        self.tabs.addTab(self._scrolled(self.tab_dub), "Szinkronhangok")
         self.tabs.addTab(self._scrolled(self.tab_notes), "Megjegyzés")
         self.tabs.addTab(self._scrolled(self.tab_tech), "Technikai adatok")
 

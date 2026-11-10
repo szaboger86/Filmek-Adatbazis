@@ -45,6 +45,7 @@ ALLOWED_COLS = [
     "created_at",
     "orig_title",
     "actors",
+    "dub_voices",
     "imdb",
     "watched",
     "rating",
@@ -442,6 +443,7 @@ class DatabaseManager:
             created_at TEXT,
             orig_title TEXT,
             actors TEXT,
+            dub_voices TEXT,
             imdb TEXT,
             watched INTEGER DEFAULT 0,
             rating INTEGER,
@@ -591,6 +593,9 @@ class DatabaseManager:
 
         if "actors" not in cols:
             migrations.append("ALTER TABLE movies ADD COLUMN actors TEXT")
+
+        if "dub_voices" not in cols:
+            migrations.append("ALTER TABLE movies ADD COLUMN dub_voices TEXT")
 
         if "imdb" not in cols:
             migrations.append("ALTER TABLE movies ADD COLUMN imdb TEXT")
@@ -793,6 +798,7 @@ class DatabaseManager:
                     notes,
                     orig_title,
                     actors,
+                    dub_voices,
                     imdb,
                     watched,
                     rating,
@@ -851,6 +857,7 @@ class DatabaseManager:
                     notes,
                     orig_title,
                     actors,
+                    dub_voices,
                     imdb,
                     watched,
                     rating,
@@ -898,7 +905,7 @@ class DatabaseManager:
                     audio_tracks, subtitle_tracks, episode_title, provider,
                     parts_count, seasonal_tag, cover_path, video_codec, hdr_type,
                     audio_codec, audio_bitrate, notes, storage_breakdown, total_size_gb,
-                    orig_title, actors, imdb, watched, rating, episodes_count,
+                    orig_title, actors, dub_voices, imdb, watched, rating, episodes_count,
                     created_at
                 FROM movies
                 WHERE LOWER(seasonal_type) IN ({placeholders})

@@ -11,7 +11,7 @@ from typing import Any
 
 from config import COVER_DIR, ensure_cover_in_dir, resolve_cover_path
 from db import DatabaseManager
-from utils.utils import format_duration, parse_size_to_gb
+from utils.utils import dump_dub_voices, format_duration, parse_dub_voices, parse_size_to_gb
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -215,6 +216,7 @@ class EditDialog(QDialog):
         add("Felirat(ok):", self.ed_subs)
         add("Rendező:", self.director_edit)
         add("Szereplők:", self.actors_edit)
+        self._build_dub_table(form)
         add("IMDB:", self.imdb_edit)
         add("", self.chk_watched)
         add("Értékelés (0–10):", self.rating_spin)
@@ -299,6 +301,60 @@ class EditDialog(QDialog):
             self.parts_table.setColumnHidden(3, series)  # Időtartam: csak filmnél
             self.parts_assign_box.setVisible(True)
             self._form.setRowVisible(self.seasons_spin, series)
+
+    # === SZINKRONHANGOK (főszereplők) ===
+
+    DUB_COLS = ["Szereplő (karakter)", "Színész", "Magyar hang"]
+
+    def _build_dub_table(self, form: QFormLayout) -> None:
+        self.dub_group = QGroupBox("Szinkronhangok (főszereplők)")
+        lay = QVBoxLayout(self.dub_group)
+
+        self.dub_table = QTableWidget(0, len(self.DUB_COLS))
+        self.dub_table.setHorizontalHeaderLabels(self.DUB_COLS)
+        self.dub_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.dub_table.setMinimumHeight(140)
+        lay.addWidget(self.dub_table)
+
+        btns = QHBoxLayout()
+        btn_add = QPushButton("Új szereplő")
+        btn_del = QPushButton("Kijelölt sor törlése")
+        btn_add.clicked.connect(lambda: self._append_dub_row(None, edit=True))
+        btn_del.clicked.connect(self._remove_dub_row)
+        btns.addWidget(btn_add)
+        btns.addWidget(btn_del)
+        btns.addStretch()
+        lay.addLayout(btns)
+
+        for r in parse_dub_voices((self.row or {}).get("dub_voices")):
+            self._append_dub_row(r)
+        form.addRow(self.dub_group)
+
+    def _append_dub_row(self, r: dict[str, str] | None, edit: bool = False) -> None:
+        r = r or {}
+        t = self.dub_table
+        i = t.rowCount()
+        t.insertRow(i)
+        for c, key in enumerate(("character", "actor", "voice")):
+            t.setItem(i, c, QTableWidgetItem(r.get(key, "")))
+        if edit:
+            t.setCurrentCell(i, 0)
+            t.editItem(t.item(i, 0))
+
+    def _remove_dub_row(self) -> None:
+        row = self.dub_table.currentRow()
+        if row >= 0:
+            self.dub_table.removeRow(row)
+
+    def _collect_dub_rows(self) -> list[dict[str, str]]:
+        t = self.dub_table
+        # a még szerkesztés alatt álló cella értékét is rögzítsük
+        t.setCurrentCell(-1, -1)
+        out: list[dict[str, str]] = []
+        for i in range(t.rowCount()):
+            vals = [(t.item(i, c).text().strip() if t.item(i, c) else "") for c in range(3)]
+            out.append({"character": vals[0], "actor": vals[1], "voice": vals[2]})
+        return out
 
     # === RÉSZEK / ÉVADOK TÁBLÁZAT (csoportos mód) ===
 
@@ -684,6 +740,7 @@ class EditDialog(QDialog):
             "provider": self.ed_provider.text().strip(),
             "director": self.director_edit.text().strip(),
             "actors": self.actors_edit.text().strip(),
+            "dub_voices": dump_dub_voices(self._collect_dub_rows()),
             "imdb": self.imdb_edit.text().strip(),
             "watched": 1 if self.chk_watched.isChecked() else 0,
             "rating": rating if rating > 0 else None,

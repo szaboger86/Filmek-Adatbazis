@@ -11,6 +11,7 @@ Közös segédfüggvények a Filmek Adatbázis apphoz.
 
 from __future__ import annotations
 
+import json
 import re
 from collections import defaultdict
 from typing import Any
@@ -95,6 +96,42 @@ def format_duration(text: Any) -> str:
         return f"{minutes} perc"
     hm = f"{hours} óra" + (f" {minutes} perc" if minutes else "")
     return f"{hm} ({total} perc)"
+
+
+# ---------------- Szinkronhangok segédek ----------------
+
+DUB_KEYS = ("character", "actor", "voice")
+
+
+def parse_dub_voices(raw: Any) -> list[dict[str, str]]:
+    """A 'dub_voices' mező (JSON lista) -> [{'character', 'actor', 'voice'}, ...].
+
+    Hibás / üres érték esetén üres lista; a teljesen üres sorokat kihagyja.
+    """
+    if not raw:
+        return []
+    data = raw
+    if isinstance(raw, str):
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return []
+    if not isinstance(data, list):
+        return []
+    out: list[dict[str, str]] = []
+    for it in data:
+        if not isinstance(it, dict):
+            continue
+        row = {k: str(it.get(k) or "").strip() for k in DUB_KEYS}
+        if any(row.values()):
+            out.append(row)
+    return out
+
+
+def dump_dub_voices(rows: list[dict[str, str]]) -> str:
+    """Szinkronhang-sorok -> a DB-be írható JSON szöveg (üres lista esetén '')."""
+    clean = parse_dub_voices(rows)
+    return json.dumps(clean, ensure_ascii=False) if clean else ""
 
 
 # ---------------- Általános listakezelő segédek ----------------
