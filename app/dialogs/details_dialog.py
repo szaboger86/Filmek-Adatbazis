@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from config import resolve_cover_path
+from utils.utils import format_duration, parse_duration_minutes
 from PySide6.QtCore import QDateTime, Qt, QTimer, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
@@ -199,7 +200,7 @@ def _enrich_movie_with_parts(parent: Any, movie: dict[str, Any]) -> None:
             # Ne szűrjünk part-ra itt – a part lehet NULL/0 régi adatoknál
             cur.execute(
                 """
-                SELECT id, part, year, size, storage_location, parts_count, episodes_count
+                SELECT id, part, year, size, storage_location, parts_count, episodes_count, duration
                 FROM movies
                 WHERE type=?
                   AND TRIM(title) = TRIM(?) COLLATE NOCASE
@@ -249,7 +250,7 @@ def _enrich_movie_with_parts(parent: Any, movie: dict[str, Any]) -> None:
         # Szintetikus sorszám, ha nincs part
         synth = 1
 
-        for rid, part, year, size, loc, pcount, ecount in rows_sorted:
+        for rid, part, year, size, loc, pcount, ecount, duration in rows_sorted:
             part_i = _to_int(part)
             if part_i <= 0:
                 part_i = synth
@@ -263,6 +264,7 @@ def _enrich_movie_with_parts(parent: Any, movie: dict[str, Any]) -> None:
                     "size": size,
                     "storage_location": loc,
                     "episodes_count": ecount,
+                    "duration": duration,
                 }
             )
 
@@ -727,7 +729,24 @@ class ModernDetailDialog(QDialog):
         if not (movie.get("genre_general") or movie.get("genre_official")):
             add("Műfaj:", "genre")
 
-        add("Időtartam:", "duration")
+        # Időtartam: többrészesnél a részek összege (részenként a táblázatban),
+        # egyébként a sor saját időtartama.
+        part_durations = [
+            str(r.get("duration") or "").strip()
+            for r in (movie.get("_parts_rows") or [])
+            if isinstance(r, dict)
+        ]
+        has_part_durations = any(part_durations)
+        if (movie.get("type") or "").strip().lower() == "sorozat":
+            pass  # sorozatnál nincs időtartam, csak évadok (méret, tároló)
+        elif has_part_durations:
+            mins = [m for m in (parse_duration_minutes(d) for d in part_durations) if m]
+            if mins:
+                layout.addWidget(InfoRow("Össz. időtartam:", format_duration(sum(mins))))
+        else:
+            duration_txt = format_duration(movie.get("duration"))
+            if duration_txt:
+                layout.addWidget(InfoRow("Időtartam:", duration_txt))
 
         # Összméret: ha többrészes (régi modell: több sor, part-tal), akkor az összeget mutassuk
         parts_total = movie.get("_parts_total_gb")
@@ -768,7 +787,17 @@ class ModernDetailDialog(QDialog):
             grid.setHorizontalSpacing(28)
             grid.setVerticalSpacing(8)
 
-            headers = [unit, *(["Részek"] if is_series else []), "Méret", "Tároló", "TV"]
+            # Időtartam oszlop csak filmnél van; sorozatnál évadonként
+            # csak a méret és a tároló számít.
+            show_duration = not is_series
+            headers = [
+                unit,
+                *(["Részek"] if is_series else []),
+                *(["Időtartam"] if show_duration else []),
+                "Méret",
+                "Tároló",
+                "TV",
+            ]
             for c, h in enumerate(headers):
                 hl = QLabel(h)
                 hl.setObjectName("detailsPartsHeader")
@@ -795,6 +824,9 @@ class ModernDetailDialog(QDialog):
                 col += 1
                 if is_series:
                     grid.addWidget(cell(str(ep) if ep not in (None, "", 0) else "—"), row_i, col)
+                    col += 1
+                if show_duration:
+                    grid.addWidget(cell(format_duration(r.get("duration")) or "—"), row_i, col)
                     col += 1
                 grid.addWidget(cell(size or "—"), row_i, col)
                 col += 1

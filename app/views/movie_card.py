@@ -58,8 +58,10 @@ from PySide6.QtWidgets import (
 from themes.icons import PROVIDER_EMOJI, norm, provider_pixmap
 from utils.utils import (
     as_int,
+    format_duration,
     format_tracks,
     join_unique,
+    parse_duration_minutes,
     pretty_size,
     sum_sizes_gb,
 )
@@ -326,6 +328,22 @@ class MovieCard(QFrame):
             return override if override else None
         return None
 
+    def _duration_text(self) -> str:
+        """Időtartam a kártyára: egy résznél '1 óra 45 perc (105 perc)',
+        több résznél a részek összege 'Össz.' előtaggal."""
+        if (self.items[0].get("type") if self.items else "") == "sorozat":
+            return ""  # sorozatnál nincs időtartam
+        raws = [str(it.get("duration") or "").strip() for it in self.items]
+        raws = [r for r in raws if r]
+        if not raws:
+            return ""
+        if len(raws) == 1:
+            return format_duration(raws[0])
+        mins = [m for m in (parse_duration_minutes(r) for r in raws) if m]
+        if not mins:
+            return ""
+        return f"Össz. {format_duration(sum(mins))}"
+
     def _tv_suffix(self, storage: str) -> str:
         """' • 📺 TV: Igen/Nem' a tárolás mellé, ha a tároló ismert."""
         dbm = getattr(self.main_window, "dbm", None)
@@ -528,6 +546,12 @@ class MovieCard(QFrame):
         line1.setProperty("class", "meta")
         lay.addWidget(line1)
 
+        duration_txt = self._duration_text()
+        if duration_txt:
+            line_dur = QLabel(f"Időtartam: {duration_txt}")
+            line_dur.setProperty("class", "meta")
+            lay.addWidget(line_dur)
+
         storage = (
             self._storage_from_item(first)
             if is_film
@@ -678,7 +702,14 @@ class MovieCard(QFrame):
             lbl.setProperty("class", "meta")
             info_layout.addWidget(lbl)
 
-        # --- Méret ---
+        # --- Időtartam ---
+        duration_txt = self._duration_text()
+        if duration_txt:
+            lbl = QLabel(duration_txt)
+            lbl.setProperty("class", "meta")
+            lbl.setToolTip("Időtartam")
+            info_layout.addWidget(lbl)
+
         first = self.items[0] if self.items else {}
 
         # --- Méret ---

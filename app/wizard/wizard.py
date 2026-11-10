@@ -53,7 +53,7 @@ from PySide6.QtWidgets import (
     QWizard,
     QWizardPage,
 )
-from utils.utils import parse_first_int
+from utils.utils import format_duration, parse_first_int
 
 logger = LOGGER.getChild("Wizard")
 
@@ -230,7 +230,7 @@ class AddItemWizard(QWizard):
             else:
                 size_str = ""
 
-            duration_str = f"{duration_min} perc" if duration_min else ""
+            duration_str = format_duration(duration_min) if duration_min else ""
 
             is_multi = bool(self.property("is_multi_part"))
 

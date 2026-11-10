@@ -11,7 +11,7 @@ from typing import Any
 
 from config import COVER_DIR, ensure_cover_in_dir, resolve_cover_path
 from db import DatabaseManager
-from utils.utils import parse_size_to_gb
+from utils.utils import format_duration, parse_size_to_gb
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
@@ -130,7 +130,14 @@ class EditDialog(QDialog):
         self.episode_title_edit = QLineEdit(txt("episode_title"))
         self.orig_title_edit = QLineEdit(txt("orig_title"))
         self.genre_edit = QLineEdit(txt("genre"))
-        self.duration_edit = QLineEdit(txt("duration"))
+        self.duration_edit = QLineEdit(format_duration(txt("duration")))
+        self.duration_edit.setPlaceholderText("percben, pl. 105")
+        self.duration_edit.setToolTip(
+            "Percben megadva (pl. 105) automatikusan átváltja: 1 óra 45 perc (105 perc)"
+        )
+        self.duration_edit.editingFinished.connect(
+            lambda: self.duration_edit.setText(format_duration(self.duration_edit.text()))
+        )
         self.size_edit = QLineEdit(txt("size"))
         self.storage_edit = QLineEdit(txt("storage_location"))
         self.fmt_type_edit = QLineEdit(txt("format_type"))
@@ -279,6 +286,8 @@ class EditDialog(QDialog):
             self._form.setRowVisible(w, not series)
         for w in self._series_rows:
             self._form.setRowVisible(w, series)
+        # Időtartam csak filmnél van (sorozatnál évadonként méret + tároló).
+        self._form.setRowVisible(self.duration_edit, not series)
         if self._group_mode:
             # Rész-specifikus mezők a táblázatban vannak, nem külön sorokban.
             for w in self._part_specific_rows:
@@ -287,6 +296,7 @@ class EditDialog(QDialog):
             self.parts_group.setTitle(f"{unit} (rész-specifikus adatok)")
             self.parts_table.horizontalHeaderItem(0).setText("Évad" if series else "Rész")
             self.parts_table.setColumnHidden(1, not series)  # Részek száma: csak sorozatnál
+            self.parts_table.setColumnHidden(3, series)  # Időtartam: csak filmnél
             self.parts_assign_box.setVisible(True)
             self._form.setRowVisible(self.seasons_spin, series)
 
@@ -341,7 +351,16 @@ class EditDialog(QDialog):
         self._deleted_ids: list[int] = []
         for r in self._group_rows:
             self._append_part_row(r)
+        # Időtartam oszlop: beírt perc automatikus átváltása óra, perc alakra
+        self.parts_table.itemChanged.connect(self._on_part_item_changed)
         form.addRow(self.parts_group)
+
+    def _on_part_item_changed(self, item: QTableWidgetItem) -> None:
+        if item.column() != 3:
+            return
+        formatted = format_duration(item.text())
+        if formatted != item.text():
+            item.setText(formatted)
 
     @staticmethod
     def _size_cell_text(size: Any) -> str:
@@ -364,7 +383,7 @@ class EditDialog(QDialog):
             "" if part in (None, "") else str(part),
             "" if r.get("episodes_count") in (None, "") else str(r.get("episodes_count")),
             r.get("episode_title") or "",
-            r.get("duration") or "",
+            format_duration(r.get("duration")),
             self._size_cell_text(r.get("size")),
             r.get("storage_location") or "",
             r.get("audio_tracks") or "",
@@ -452,7 +471,7 @@ class EditDialog(QDialog):
                     "part": parse_first_int(cell(0)),
                     "episodes_count": parse_first_int(cell(1)),
                     "episode_title": cell(2),
-                    "duration": cell(3),
+                    "duration": format_duration(cell(3)),
                     "size": size,
                     "storage_location": cell(5),
                     "audio_tracks": cell(6),
@@ -691,7 +710,7 @@ class EditDialog(QDialog):
         row.update(
             {
                 "part": parse_first_int(part_text),
-                "duration": self.duration_edit.text().strip(),
+                "duration": format_duration(self.duration_edit.text()),
                 "size": self.size_edit.text().strip(),
                 "storage_location": self.storage_edit.text().strip(),
                 "episode_title": episode_title,
