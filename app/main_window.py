@@ -31,12 +31,21 @@ from db import DatabaseManager, count_films_and_series
 from dialogs.edit_dialog import EditDialog
 from dialogs.log_window import LogWindow
 from dialogs.settings_dialog import SettingsDialog
-from PySide6.QtCore import QDateTime, QEvent, QSettings, Qt, QTimer
+from PySide6.QtCore import (
+    QDateTime,
+    QEasingCurve,
+    QEvent,
+    QPropertyAnimation,
+    QSettings,
+    Qt,
+    QTimer,
+)
 from PySide6.QtGui import QAction, QActionGroup, QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QDialogButtonBox,
+    QGraphicsOpacityEffect,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -570,6 +579,40 @@ class MainWindow(QMainWindow):
             self.show_list_view()
         else:
             self.show_cards_view()
+            self._fade_in_cards()
+
+    def _fade_in_cards(self, duration_ms: int = 450) -> None:
+        """A kártyák fokozatos előtűnése az Adatbázis oldalra váltáskor.
+
+        Az egész kártyaterület átlátszatlansága megy 0-ról 100%-ra; az
+        elrendezéshez nem nyúl. A végén az effektet levesszük, hogy a
+        görgetés és a hover a megszokott módon (effekt nélkül) rajzoljon."""
+        if not hasattr(self, "scroll_area"):
+            return
+
+        old_anim = getattr(self, "_cards_fade_anim", None)
+        if old_anim is not None:
+            old_anim.stop()
+
+        effect = QGraphicsOpacityEffect(self.scroll_area)
+        effect.setOpacity(0.0)
+        self.scroll_area.setGraphicsEffect(effect)  # a korábbi effektet a Qt törli
+
+        anim = QPropertyAnimation(effect, b"opacity", self)
+        anim.setDuration(duration_ms)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.OutCubic)
+
+        def _done() -> None:
+            if self._cards_fade_anim is anim:
+                self.scroll_area.setGraphicsEffect(None)
+                self._cards_fade_anim = None
+            anim.deleteLater()
+
+        anim.finished.connect(_done)
+        self._cards_fade_anim = anim
+        anim.start()
 
     # --- Nézetváltás: kártya / lista ---
     def show_cards_view(self) -> None:
