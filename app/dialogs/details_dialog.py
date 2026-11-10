@@ -832,8 +832,11 @@ class ModernDetailDialog(QDialog):
         if rating not in (None, "", 0):
             layout.addWidget(InfoRow("Értékelés:", f"{rating} / 10"))
 
+        # Csak sorozatnál van értelme. (Filmnél a szerkesztő mentése 0-t ír az
+        # is_completed mezőbe, ezért a típusra is szűrni kell.)
         is_completed = movie.get("is_completed")
-        if is_completed is not None and is_completed != "":
+        is_series_row = (movie.get("type") or "").strip().lower() == "sorozat"
+        if is_series_row and is_completed is not None and is_completed != "":
             layout.addWidget(
                 InfoRow(
                     "Befejezett sorozat:",

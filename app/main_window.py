@@ -637,12 +637,20 @@ class MainWindow(QMainWindow):
             )
             return False
 
-        dlg = EditDialog(self.dbm, row=row, parent=self)
-        if dlg.exec():
-            # Ha a szerkesztés egy nyitott Részletek ablakból indult, ott
-            # jelezzük, hogy a (blokkoló) reload_data() alatt frissül az
-            # oldal – hogy a felhasználó ne lásson félig frissült állapotot.
-            details_dlg = getattr(self, "_active_details_dialog", None)
+        # Ha a szerkesztés egy nyitott Részletek ablakból indult, a szerkesztő
+        # annak a gyereke legyen: így mindig a Részletek ablak FÖLÖTT marad,
+        # és nem tud a főablak és a Részletek ablak közé "beesni".
+        details_dlg = getattr(self, "_active_details_dialog", None)
+        if details_dlg is not None and not details_dlg.isVisible():
+            details_dlg = None
+
+        dlg = EditDialog(self.dbm, row=row, parent=details_dlg or self)
+        accepted = bool(dlg.exec())
+        dlg.deleteLater()
+        if accepted:
+            # A (blokkoló) reload_data() alatt a Részletek ablakban jelezzük,
+            # hogy frissül az oldal – hogy a felhasználó ne lásson félig
+            # frissült állapotot.
             show_status = details_dlg is not None and hasattr(details_dlg, "show_refresh_status")
 
             if show_status:
@@ -894,10 +902,17 @@ class MainWindow(QMainWindow):
             self.cards_view.set_items(items)
 
     def clear_cards(self) -> None:
-        for i in reversed(range(self.grid.count())):
-            w = self.grid.itemAt(i).widget()
-            if w:
+        # A régi kártyákat a Qt eseményhurokkal töröltetjük (deleteLater).
+        # Korábban csak setParent(None) volt, így a Python szemétgyűjtője
+        # bontotta le őket – ez időnként memóriahibát ("free(): invalid
+        # pointer", core dump) okozott az újratöltés közben.
+        while self.grid.count():
+            item = self.grid.takeAt(0)
+            w = item.widget() if item is not None else None
+            if w is not None:
+                w.hide()
                 w.setParent(None)
+                w.deleteLater()
 
     def reload_data(self) -> None:
         # Mindig megmutatjuk a "Kis türelmet…" üzenetet a blokkoló
