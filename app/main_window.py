@@ -27,17 +27,25 @@ from config import (
     USE_WIZARD_FOR_NEW,
     ui,
 )
-from db import DatabaseManager
+from db import DatabaseManager, count_films_and_series
 from dialogs.edit_dialog import EditDialog
 from dialogs.log_window import LogWindow
 from dialogs.settings_dialog import SettingsDialog
-from PySide6.QtCore import QDateTime, QEvent, QSettings, Qt, QTimer
+from PySide6.QtCore import (
+    QDateTime,
+    QEasingCurve,
+    QEvent,
+    QPropertyAnimation,
+    QSettings,
+    Qt,
+    QTimer,
+)
 from PySide6.QtGui import QAction, QActionGroup, QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QDialogButtonBox,
-    QFileDialog,
+    QGraphicsOpacityEffect,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -59,6 +67,8 @@ from themes.theme_utils import apply_theme_from_settings
 from views.home_page import HomePage
 from views.list_view import ListViewWidget
 from views.movie_card import MovieCard
+from views.storages_page import StoragesPage
+from wizard.import_export_wizard import ExportWizard, ImportWizard
 from wizard.wizard import AddItemWizard
 
 # --------------------------------------------------------------------------------------------------
@@ -187,6 +197,8 @@ class MainWindow(QMainWindow):
         self.btn_db = QPushButton("Adatbázis")
         left.addWidget(self.btn_home)
         left.addWidget(self.btn_db)
+        self.btn_storages = QPushButton("Tárolók")
+        left.addWidget(self.btn_storages)
         left.addStretch()
         root.addLayout(left)
 
@@ -429,9 +441,14 @@ class MainWindow(QMainWindow):
         # DB oldal a fő stack-be
         self.stack.addWidget(self.db_page)
 
+        # --- Tárolók oldal (index 2) ---
+        self.storages_page = StoragesPage(self.dbm, parent=self)
+        self.stack.addWidget(self.storages_page)
+
         # Navigáció akciók
-        self.btn_home.clicked.connect(lambda: self.stack.setCurrentIndex(0))
+        self.btn_home.clicked.connect(self.show_home)
         self.btn_db.clicked.connect(self.show_db)
+        self.btn_storages.clicked.connect(self.show_storages)
 
         # Start
         self.stack.setCurrentIndex(0)
@@ -521,8 +538,23 @@ class MainWindow(QMainWindow):
                 # rejtve lefuttatni a blokkoló reload_data()-t.
                 if self.stack.currentIndex() == 1:
                     QTimer.singleShot(0, self.reload_data)
+                elif self.stack.currentIndex() == 0:
+                    self.home.reload()
         else:
             self.new_item()
+
+    # --- Kezdőoldal megjelenítése ---
+    def show_home(self) -> None:
+        # A "Legutóbb hozzáadott" lista dátumalapú, ezért minden megnyitáskor
+        # frissítjük - így a 7 napnál régebbi elemek is azonnal eltűnnek onnan,
+        # nem csak a következő adatbázis-módosításkor.
+        self.stack.setCurrentIndex(0)
+        self.home.reload()
+
+    # --- Tárolók oldal megjelenítése ---
+    def show_storages(self) -> None:
+        self.stack.setCurrentIndex(2)
+        self.storages_page.reload()
 
     # --- Adatbázis oldal megjelenítése ---
     def show_db(self) -> None:
@@ -547,6 +579,40 @@ class MainWindow(QMainWindow):
             self.show_list_view()
         else:
             self.show_cards_view()
+            self._fade_in_cards()
+
+    def _fade_in_cards(self, duration_ms: int = 450) -> None:
+        """A kártyák fokozatos előtűnése az Adatbázis oldalra váltáskor.
+
+        Az egész kártyaterület átlátszatlansága megy 0-ról 100%-ra; az
+        elrendezéshez nem nyúl. A végén az effektet levesszük, hogy a
+        görgetés és a hover a megszokott módon (effekt nélkül) rajzoljon."""
+        if not hasattr(self, "scroll_area"):
+            return
+
+        old_anim = getattr(self, "_cards_fade_anim", None)
+        if old_anim is not None:
+            old_anim.stop()
+
+        effect = QGraphicsOpacityEffect(self.scroll_area)
+        effect.setOpacity(0.0)
+        self.scroll_area.setGraphicsEffect(effect)  # a korábbi effektet a Qt törli
+
+        anim = QPropertyAnimation(effect, b"opacity", self)
+        anim.setDuration(duration_ms)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.OutCubic)
+
+        def _done() -> None:
+            if self._cards_fade_anim is anim:
+                self.scroll_area.setGraphicsEffect(None)
+                self._cards_fade_anim = None
+            anim.deleteLater()
+
+        anim.finished.connect(_done)
+        self._cards_fade_anim = anim
+        anim.start()
 
     # --- Nézetváltás: kártya / lista ---
     def show_cards_view(self) -> None:
@@ -614,12 +680,20 @@ class MainWindow(QMainWindow):
             )
             return False
 
-        dlg = EditDialog(self.dbm, row=row, parent=self)
-        if dlg.exec():
-            # Ha a szerkesztés egy nyitott Részletek ablakból indult, ott
-            # jelezzük, hogy a (blokkoló) reload_data() alatt frissül az
-            # oldal – hogy a felhasználó ne lásson félig frissült állapotot.
-            details_dlg = getattr(self, "_active_details_dialog", None)
+        # Ha a szerkesztés egy nyitott Részletek ablakból indult, a szerkesztő
+        # annak a gyereke legyen: így mindig a Részletek ablak FÖLÖTT marad,
+        # és nem tud a főablak és a Részletek ablak közé "beesni".
+        details_dlg = getattr(self, "_active_details_dialog", None)
+        if details_dlg is not None and not details_dlg.isVisible():
+            details_dlg = None
+
+        dlg = EditDialog(self.dbm, row=row, parent=details_dlg or self)
+        accepted = bool(dlg.exec())
+        dlg.deleteLater()
+        if accepted:
+            # A (blokkoló) reload_data() alatt a Részletek ablakban jelezzük,
+            # hogy frissül az oldal – hogy a felhasználó ne lásson félig
+            # frissült állapotot.
             show_status = details_dlg is not None and hasattr(details_dlg, "show_refresh_status")
 
             if show_status:
@@ -633,6 +707,10 @@ class MainWindow(QMainWindow):
             return True
 
         return False
+
+
+
+    # --- Mentések ---
 
     def on_save_notes_from_details(self, item_id: int, notes: str) -> None:
         """
@@ -648,6 +726,23 @@ class MainWindow(QMainWindow):
         # self.refresh_current_view()
 
         self.reload_data()
+
+
+
+
+    def on_save_nfo_from_details(self, item_id: int, nfo_text: str) -> None:
+        """
+        NFO szöveg mentése a részletek ablakból.
+        """
+        try:
+            self.db.update(item_id, {"nfo_text": nfo_text})
+        except Exception:
+            LOGGER.exception("NFO mentése sikertelen (id=%s)", item_id)
+            return
+
+        self.reload_data()
+
+
 
     def on_show_details_from_list(self, item_id: int) -> None:
         """
@@ -871,10 +966,17 @@ class MainWindow(QMainWindow):
             self.cards_view.set_items(items)
 
     def clear_cards(self) -> None:
-        for i in reversed(range(self.grid.count())):
-            w = self.grid.itemAt(i).widget()
-            if w:
+        # A régi kártyákat a Qt eseményhurokkal töröltetjük (deleteLater).
+        # Korábban csak setParent(None) volt, így a Python szemétgyűjtője
+        # bontotta le őket – ez időnként memóriahibát ("free(): invalid
+        # pointer", core dump) okozott az újratöltés közben.
+        while self.grid.count():
+            item = self.grid.takeAt(0)
+            w = item.widget() if item is not None else None
+            if w is not None:
+                w.hide()
                 w.setParent(None)
+                w.deleteLater()
 
     def reload_data(self) -> None:
         # Mindig megmutatjuk a "Kis türelmet…" üzenetet a blokkoló
@@ -957,17 +1059,7 @@ class MainWindow(QMainWindow):
         kevert – ezért elég az első sor type-ját megnézni csoportonként.
         """
         rows = getattr(self, "_rows_cache", [])
-
-        titles_by_type: dict[str, str] = {}
-        for r in rows:
-            title = (r.get("title") or "").strip()
-            if not title:
-                continue
-            if title not in titles_by_type:
-                titles_by_type[title] = (r.get("type") or "").strip().lower()
-
-        film_count = sum(1 for t in titles_by_type.values() if t == "film")
-        sorozat_count = sum(1 for t in titles_by_type.values() if t == "sorozat")
+        film_count, sorozat_count = count_films_and_series(rows)
 
         self.status_count_label.setText(f"Filmek: {film_count}    TV-Sorozat: {sorozat_count}")
 
@@ -1127,14 +1219,18 @@ class MainWindow(QMainWindow):
             self._db_dirty = True
             if self.stack.currentIndex() == 1:
                 self.reload_data()
+            elif self.stack.currentIndex() == 0:
+                self.home.reload()
 
     # --- Import/Export (Adatok menü) ---
     def export_db(self) -> None:
-        fname, _ = QFileDialog.getSaveFileName(
-            self, "Exportálás", "movies_backup.db", "SQLite (*.db)"
-        )
+        wiz = ExportWizard(self.dbm, parent=self)
+        if wiz.exec() != QDialog.DialogCode.Accepted:
+            return
+        fname = wiz.chosen_path()
         if not fname:
             return
+
         try:
             shutil.copy2(DB_PATH, fname)
             QMessageBox.information(self, "Export", "Sikeres export.")
@@ -1142,7 +1238,10 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Export hiba", str(e))
 
     def import_db(self) -> None:
-        fname, _ = QFileDialog.getOpenFileName(self, "Importálás", "", "SQLite (*.db)")
+        wiz = ImportWizard(parent=self)
+        if wiz.exec() != QDialog.DialogCode.Accepted:
+            return
+        fname = wiz.chosen_path()
         if not fname:
             return
 

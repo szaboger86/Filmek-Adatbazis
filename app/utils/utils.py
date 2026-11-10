@@ -11,9 +11,11 @@ Közös segédfüggvények a Filmek Adatbázis apphoz.
 
 from __future__ import annotations
 
+import json
 import re
 from collections import defaultdict
 from typing import Any
+from pathlib import Path
 
 # ---------------- Méret (GB) segédek ----------------
 
@@ -44,6 +46,93 @@ def sum_sizes_gb(items: list[dict[str, Any]]) -> float | None:
         if g is not None:
             vals.append(g)
     return sum(vals) if vals else None
+
+
+# ---------------- Időtartam segédek ----------------
+
+_DUR_MIN_RE = re.compile(r"^(\d+)\s*(?:perc|p|min|m)?\.?$", re.IGNORECASE)
+_DUR_HM_RE = re.compile(
+    r"^(\d+)\s*(?:óra|ora|ó|o|h)\.?\s*(?:(\d+)\s*(?:perc|p|min|m)?\.?)?"
+    r"(?:\s*\(\s*\d+\s*perc\s*\))?$",
+    re.IGNORECASE,
+)
+_DUR_COLON_RE = re.compile(r"^(\d+):([0-5]?\d)$")
+
+
+def parse_duration_minutes(text: Any) -> int | None:
+    """Időtartam szövegből összes perc.
+
+    Felismeri: '105', '105 perc', '1ó 45p', '1 óra 45 perc', '2ó', '1:45',
+    '1 óra 45 perc (105 perc)'. Minden más (szabad szöveg) esetén None.
+    """
+    s = str(text or "").strip()
+    if not s:
+        return None
+    m = _DUR_MIN_RE.match(s)
+    if m:
+        return int(m.group(1))
+    m = _DUR_HM_RE.match(s)
+    if m:
+        return int(m.group(1)) * 60 + int(m.group(2) or 0)
+    m = _DUR_COLON_RE.match(s)
+    if m:
+        return int(m.group(1)) * 60 + int(m.group(2))
+    return None
+
+
+def format_duration(text: Any) -> str:
+    """Időtartam egységes alakra: '105' -> '1 óra 45 perc (105 perc)'.
+
+    60 perc alatt csak 'N perc'. A fel nem ismert szabad szöveget
+    (pl. '45 perc / rész') változatlanul adja vissza.
+    """
+    s = str(text or "").strip()
+    total = parse_duration_minutes(s)
+    if total is None:
+        return s
+    if total <= 0:
+        return ""
+    hours, minutes = divmod(total, 60)
+    if hours == 0:
+        return f"{minutes} perc"
+    hm = f"{hours} óra" + (f" {minutes} perc" if minutes else "")
+    return f"{hm} ({total} perc)"
+
+
+# ---------------- Szinkronhangok segédek ----------------
+
+DUB_KEYS = ("character", "actor", "voice")
+
+
+def parse_dub_voices(raw: Any) -> list[dict[str, str]]:
+    """A 'dub_voices' mező (JSON lista) -> [{'character', 'actor', 'voice'}, ...].
+
+    Hibás / üres érték esetén üres lista; a teljesen üres sorokat kihagyja.
+    """
+    if not raw:
+        return []
+    data = raw
+    if isinstance(raw, str):
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return []
+    if not isinstance(data, list):
+        return []
+    out: list[dict[str, str]] = []
+    for it in data:
+        if not isinstance(it, dict):
+            continue
+        row = {k: str(it.get(k) or "").strip() for k in DUB_KEYS}
+        if any(row.values()):
+            out.append(row)
+    return out
+
+
+def dump_dub_voices(rows: list[dict[str, str]]) -> str:
+    """Szinkronhang-sorok -> a DB-be írható JSON szöveg (üres lista esetén '')."""
+    clean = parse_dub_voices(rows)
+    return json.dumps(clean, ensure_ascii=False) if clean else ""
 
 
 # ---------------- Általános listakezelő segédek ----------------
@@ -275,3 +364,108 @@ def group_seasons_for_display(items: list[dict[str, Any]]) -> list[dict[str, Any
 
     rows.sort(key=lambda r: r["sort_key"])
     return rows
+
+
+
+# ---------------- NFO import segédek ----------------
+
+# Ha UTF-8-ként nem olvasható be, ezek a régi Windows-os magyar kódlapok
+# jönnek szóba (a régi kiadói NFO-k szinte mindig cp1250-esek).
+_NFO_FALLBACK_ENCODINGS = ("cp1250", "iso-8859-2", "cp852")
+
+
+def read_nfo_text(path: Path) -> str:
+    """
+    NFO/txt fájl beolvasása helyes karakterkódolással.
+
+    A régi (2000-es évekbeli) magyar release NFO-k jellemzően nem UTF-8-ban,
+    hanem Windows-1250-ben készültek – ha simán UTF-8-ként olvasnánk be
+    őket, minden ékezet és díszítő karakter helyrehozhatatlanul '�' jellé
+    változna. Ezért előbb UTF-8-at próbálunk, és csak ha az nem sikerül,
+    esünk vissza a régi kódlapokra.
+    """
+    raw = path.read_bytes()
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    for enc in _NFO_FALLBACK_ENCODINGS:
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
+# Konkrét "dísz-karakterek", amiket a régi ANSI/ASCII-art NFO-k
+# keret-/blokk-rajzolásra használnak (cp1250 kódlapon jelennek meg így).
+_NFO_ART_GLYPHS = "ŰÜÝßŢţÄ°±˙˛\ufffd"
+# + klasszikus figlet-/keretrajzoló szimbólumok és Unicode blokk-karakterek
+_NFO_ART_SYMBOLS = "$#=~^|\\<>\u2500-\u259F\u25A0-\u25FF\u2200-\u22FF"
+
+# 2+ egymás utáni dísz-karakter -> biztosan keret/rajz, nem szöveg
+_NFO_ART_GLYPH_RE = re.compile(f"[{re.escape(_NFO_ART_GLYPHS)}]+")
+_NFO_ART_SYMBOL_RUN_RE = re.compile(f"[{re.escape(_NFO_ART_SYMBOLS)}]{{2,}}")
+
+# Bármilyen karakter 5+ egymás utáni ismétlődése szinte biztos díszítés
+# (kivéve a szokásos "cím.......: érték" pontozást és a kettőspontot/szóközt)
+_NFO_SAFE_REPEAT_CHARS = ".: "
+_NFO_LONG_REPEAT_RE = re.compile(r"(.)\1{4,}")
+
+
+def _nfo_mask_long_repeats(line: str) -> str:
+    def repl(m: re.Match) -> str:
+        ch = m.group(1)
+        if ch in _NFO_SAFE_REPEAT_CHARS:
+            return m.group(0)
+        return " "
+    return _NFO_LONG_REPEAT_RE.sub(repl, line)
+
+
+def _nfo_clean_line(line: str) -> str:
+    """Egy sor megtisztítása – ha nincs benne semmi gyanús, teljesen
+    érintetlenül visszaadjuk (ez garantálja, hogy egy már tiszta NFO
+    egy karakterében sem változik)."""
+
+    has_glyph = bool(_NFO_ART_GLYPH_RE.search(line))
+    has_symbol_run = bool(_NFO_ART_SYMBOL_RUN_RE.search(line))
+    has_long_repeat = _nfo_mask_long_repeats(line) != line
+
+    if not (has_glyph or has_symbol_run or has_long_repeat):
+        return line
+
+    cleaned = _NFO_ART_GLYPH_RE.sub(" ", line)
+    cleaned = _NFO_ART_SYMBOL_RUN_RE.sub(" ", cleaned)
+    cleaned = _nfo_mask_long_repeats(cleaned)
+
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned).strip()
+
+    if not any(ch.isalnum() for ch in cleaned):
+        return ""
+    return cleaned
+
+
+def strip_nfo_art(text: str) -> str:
+    """
+    ASCII/ANSI art keret eltávolítása egy NFO szövegéből.
+
+    Csak azokat a sorokat módosítja, amikben tényleg talál dísz-karaktert
+    vagy gyanús ismétlődést – ha egy sor (vagy az egész fájl) már eleve
+    tiszta, garantáltan változatlan marad (no-op).
+    """
+    lines = text.splitlines()
+    out_lines: list[str] = []
+    changed = False
+
+    for line in lines:
+        cleaned = _nfo_clean_line(line)
+        if cleaned != line:
+            changed = True
+        out_lines.append(cleaned)
+
+    if not changed:
+        return text
+
+    result = "\n".join(out_lines)
+    result = re.sub(r"\n{3,}", "\n\n", result)
+    return result.strip()

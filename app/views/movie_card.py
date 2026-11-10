@@ -58,8 +58,10 @@ from PySide6.QtWidgets import (
 from themes.icons import PROVIDER_EMOJI, norm, provider_pixmap
 from utils.utils import (
     as_int,
+    format_duration,
     format_tracks,
     join_unique,
+    parse_duration_minutes,
     pretty_size,
     sum_sizes_gb,
 )
@@ -315,6 +317,46 @@ class MovieCard(QFrame):
             len({int(x.get("part")) for x in bd if str(x.get("part") or "").isdigit()}) if bd else 0
         )
 
+    def _group_total_gb(self, is_film: bool) -> float | None:
+        """Részek (film) / évadok (sorozat) összmérete: a sorok 'size' mezőinek összege,
+        ennek hiányában (csak filmnél) az adatbázisban tárolt összméret."""
+        total = sum_sizes_gb(self.items)
+        if total is not None:
+            return total
+        if is_film and self.items:
+            override = self._total_gb_from_item(self.items[0])
+            return override if override else None
+        return None
+
+    def _duration_text(self) -> str:
+        """Időtartam a kártyára: egy résznél '1 óra 45 perc (105 perc)',
+        több résznél a részek összege 'Össz.' előtaggal."""
+        if (self.items[0].get("type") if self.items else "") == "sorozat":
+            return ""  # sorozatnál nincs időtartam
+        raws = [str(it.get("duration") or "").strip() for it in self.items]
+        raws = [r for r in raws if r]
+        if not raws:
+            return ""
+        if len(raws) == 1:
+            return format_duration(raws[0])
+        mins = [m for m in (parse_duration_minutes(r) for r in raws) if m]
+        if not mins:
+            return ""
+        return f"Össz. {format_duration(sum(mins))}"
+
+    def _tv_suffix(self, storage: str) -> str:
+        """' • 📺 TV: Igen/Nem' a tárolás mellé, ha a tároló ismert."""
+        dbm = getattr(self.main_window, "dbm", None)
+        if dbm is None or not storage:
+            return ""
+        try:
+            ok = dbm.tv_playable_for(storage)
+        except Exception:
+            return ""
+        if ok is None:
+            return ""
+        return f" • 📺 TV: {'Igen' if ok else 'Nem'}"
+
     def _storage_from_item(self, it: dict[str, Any]) -> str:
         # 1) régi mező
         s = (it.get("storage_location") or "").strip()
@@ -447,15 +489,13 @@ class MovieCard(QFrame):
         if is_film:
             parts_count = max(self._parts_count_from_item(first), len(self.items))
 
-            total_gb_override = self._total_gb_from_item(first)
-            total_gb = (
-                total_gb_override if total_gb_override is not None else sum_sizes_gb(self.items)
-            )
+            total_gb = self._group_total_gb(True)
             size_txt = pretty_size(total_gb) if total_gb is not None else ""
 
         else:
             parts_count = 0
-            size_txt = ""
+            total_gb = self._group_total_gb(False)
+            size_txt = pretty_size(total_gb) if total_gb is not None else ""
 
         years = [as_int(it.get("year"), 0) for it in self.items if it.get("year") is not None]
         years = [y for y in years if y > 0]
@@ -481,7 +521,7 @@ class MovieCard(QFrame):
             # --- season_count mindig legyen definiálva ---
             seasons = set()
             for it in self.items:
-                s = it.get("season") or it.get("season_number") or it.get("season_no")
+                s = it.get("season") or it.get("season_number") or it.get("season_no") or it.get("part")
                 try:
                     s_int = int(s)
                 except (TypeError, ValueError):
@@ -492,6 +532,9 @@ class MovieCard(QFrame):
 
             if season_count:
                 line1_bits.append(f"{season_count} évad")
+            episodes_total = sum(as_int(it.get("episodes_count"), 0) for it in self.items)
+            if episodes_total:
+                line1_bits.append(f"{episodes_total} rész")
             if year_span:
                 line1_bits.append(year_span)
             if self._is_christmas():
@@ -503,6 +546,12 @@ class MovieCard(QFrame):
         line1.setProperty("class", "meta")
         lay.addWidget(line1)
 
+        duration_txt = self._duration_text()
+        if duration_txt:
+            line_dur = QLabel(f"Időtartam: {duration_txt}")
+            line_dur.setProperty("class", "meta")
+            lay.addWidget(line_dur)
+
         storage = (
             self._storage_from_item(first)
             if is_film
@@ -512,7 +561,7 @@ class MovieCard(QFrame):
         provider = join_unique([it.get("provider") for it in self.items]).strip()
         line2_txt = ""
         if storage:
-            line2_txt = f"Tárolás: {storage}"
+            line2_txt = f"Tárolás: {storage}{self._tv_suffix(storage)}"
         elif provider:
             line2_txt = f"Szolgáltató: {provider}"
         line2 = QLabel(line2_txt)
@@ -653,19 +702,19 @@ class MovieCard(QFrame):
             lbl.setProperty("class", "meta")
             info_layout.addWidget(lbl)
 
-        # --- Méret ---
+        # --- Időtartam ---
+        duration_txt = self._duration_text()
+        if duration_txt:
+            lbl = QLabel(duration_txt)
+            lbl.setProperty("class", "meta")
+            lbl.setToolTip("Időtartam")
+            info_layout.addWidget(lbl)
+
         first = self.items[0] if self.items else {}
 
         # --- Méret ---
-        if is_film:
-            total_gb_override = self._total_gb_from_item(first)
-            total_gb = (
-                total_gb_override if total_gb_override is not None else sum_sizes_gb(self.items)
-            )
-            size_txt = pretty_size(total_gb) if total_gb is not None else ""
-        else:
-            total_gb = sum_sizes_gb(self.items)
-            size_txt = pretty_size(total_gb) if total_gb is not None else ""
+        total_gb = self._group_total_gb(is_film)
+        size_txt = pretty_size(total_gb) if total_gb is not None else ""
 
         if size_txt:
             lbl = QLabel(size_txt)
@@ -680,7 +729,7 @@ class MovieCard(QFrame):
         )
 
         if storage:
-            lbl = QLabel(storage)
+            lbl = QLabel(f"{storage}{self._tv_suffix(storage)}")
             lbl.setProperty("class", "meta")
             info_layout.addWidget(lbl)
 

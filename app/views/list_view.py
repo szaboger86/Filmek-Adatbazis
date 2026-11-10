@@ -47,6 +47,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from utils.utils import format_duration
+
 log = logging.getLogger(__name__)
 
 # --------------------------------------------------------------------------------------------------
@@ -493,6 +495,8 @@ class ListViewWidget(QWidget):
                 else:
                     value = self._get_value(record, key)
                     text = "" if value is None else str(value)
+                    if key == "duration":
+                        text = format_duration(text)
 
                 item = QTableWidgetItem(text)
                 item.setFlags(item.flags() & ~Qt.ItemIsEditable)
