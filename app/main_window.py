@@ -29,6 +29,7 @@ from config import (
 )
 from db import DatabaseManager, count_films_and_series
 from dialogs.edit_dialog import EditDialog
+from dialogs.help_dialog import DatabaseLocationsDialog, HelpTopicsDialog
 from dialogs.log_window import LogWindow
 from dialogs.settings_dialog import SettingsDialog
 from PySide6.QtCore import (
@@ -173,7 +174,10 @@ class MainWindow(QMainWindow):
         act_topics.triggered.connect(self.show_topics)
         act_about = QAction("Névjegy", self)
         act_about.triggered.connect(self.show_about)
+        act_db_locations = QAction("Adatbázisok helye…", self)
+        act_db_locations.triggered.connect(self.show_db_locations)
         help_menu.addAction(act_topics)
+        help_menu.addAction(act_db_locations)
         help_menu.addAction(act_about)
 
         act_changelog = QAction("Változásnapló…", self)
@@ -1244,44 +1248,10 @@ class MainWindow(QMainWindow):
 
     # --- Súgó menü (Témakörök, Névjegy, Változásnapló) ---
     def show_topics(self) -> None:
-        dlg = QDialog(self)
-        dlg.setWindowTitle("Súgó – Témakörök")
-        dlg.resize(800, 560)
-        v = QVBoxLayout(dlg)
-        tb = QTextBrowser()
-        tb.setHtml(
-            """
-            <h2>Témakörök</h2>
-            <ul>
-            <li>
-                <b>Film, több rész:</b> ugyanazzal a címmel több sor,
-                a <i>Rész/Évad</i> mezőben a sorszám (1..N).
-            </li>
-            <li>
-                <b>Sorozat:</b> ugyanazzal a címmel több sor,
-                a <i>Rész/Évad</i> mezőben az évad száma (1..N).
-            </li>
-            <li>
-                <b>Rész címe</b> (opcionális):
-                az adott rész/film alcíme. A kártyacím ettől nem változik.
-            </li>
-            <li>
-                A kártyán az összesítő
-                (részek/évadok, év-tartomány, összméret)
-                automatikusan számolódik.
-            </li>
-            <li>
-                <b>Részletek</b> ablakban tételes lista
-                + szerkesztés/törlés a kijelölt elemre.
-            </li>
-            </ul>
-            """
-        )
-        v.addWidget(tb)
-        okb = QDialogButtonBox(QDialogButtonBox.Ok)
-        okb.accepted.connect(dlg.accept)
-        v.addWidget(okb)
-        dlg.exec()
+        HelpTopicsDialog(self).exec()
+
+    def show_db_locations(self) -> None:
+        DatabaseLocationsDialog(self).exec()
 
     # Névjegy:
 
