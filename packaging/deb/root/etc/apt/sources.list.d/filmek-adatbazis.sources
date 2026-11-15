@@ -1,6 +1,0 @@
-Types: deb
-URIs: https://szabogergely26.github.io/Filmek-Adatbazis/
-Suites: stable
-Components: main
-Architectures: all
-Signed-By: /usr/share/keyrings/filmek-adatbazis-archive-keyring.gpg
