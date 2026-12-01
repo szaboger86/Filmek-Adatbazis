@@ -35,9 +35,13 @@ from pathlib import Path
 
 # ---------------- Alap adatok ----------------
 
-APP_NAME = "FilmekAdatbazis"  # ez kerül: ~/.local/share/Filmekadatbazis/FilmekAdatbázis/
+# Előzetes (preview) build esetén a csomagoló szkript külön adatmappa-nevet
+# állíthat be (FILMEK_DATA_DIR_NAME környezeti változó), hogy a preview build
+# ne nyúljon a stabil verzió film-adatbázisához.
+APP_NAME = os.environ.get("FILMEK_DATA_DIR_NAME", "FilmekAdatbazis")  # ez kerül: ~/.local/share/<APP_NAME>/
 APP_DISPLAY_NAME = "Filmek Adatbázis"
-APP_VERSION = "10.1.1"
+
+APP_VERSION = "10.3.1"
 
 # Build csatorna jelölése: "stable" / "preview" / "dev" — ez alapján kapja az ablakcím
 # és a Névjegy a megfelelő jelzést. Ágváltásnál csak ezt az egy sort kell módosítani.
@@ -49,6 +53,7 @@ elif APP_BUILD_CHANNEL == "dev":
     APP_VERSION_DISPLAY = f"{APP_VERSION} - DEV"
 else:
     APP_VERSION_DISPLAY = APP_VERSION
+
 
 APP_ORG = "Filmekadatbazis"
 
@@ -167,6 +172,10 @@ ENABLE_PROVIDER_BADGES = True
 # Ha False: borító nélkül rajzoljuk a kártyát
 SHOW_COVER_ON_CARD = True
 
+
+
+# Ha True: megjelenik a "Technikai adatok" tab a Részletek ablakban (fejlesztői/debug infó)
+DEV_MODE = False
 
 # ---------------- UI / Kártya / Gomb konstansok ----------------
 

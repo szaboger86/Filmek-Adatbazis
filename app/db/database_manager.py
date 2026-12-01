@@ -3,9 +3,11 @@
 # python -c "from PySide6.QtCore import QSettings; s = QSettings('Filmekadatbazis', 'FilmekAdatbazis'); s.remove('db_path'); s.sync(); print('torolve')"
 
 import json
+import unicodedata
 import logging
 import re
 import sqlite3
+from datetime import datetime, timedelta
 from typing import Any
 
 ALLOWED_COLS = [
@@ -40,6 +42,15 @@ ALLOWED_COLS = [
     "notes",
     "storage_breakdown",
     "total_size_gb",
+    "created_at",
+    "orig_title",
+    "actors",
+    "dub_voices",
+    "imdb",
+    "watched",
+    "rating",
+    "episodes_count",
+    "nfo_text",
 ]
 
 
@@ -291,6 +302,32 @@ def _normalize_alias_fields(row: dict[str, Any]) -> None:
 
 
 
+def count_films_and_series(rows: list[dict[str, Any]]) -> tuple[int, int]:
+    """
+    Egyedi cím (title) szerint számolja a film/sorozat darabszámot.
+
+    Ugyanaz a logika, amit a MainWindow.update_status_bar() is használ
+    az állapotsor Film/Sorozat számlálójához, illetve amit az
+    Import/Export varázsló Összegzés oldala is felhasznál - egy adott
+    cím alatt több sor is lehet (pl. sorozatnál évadonként), de egy
+    címen belül a type mező sosem kevert, ezért elég cím-csoportonként
+    egyszer megnézni.
+
+    Visszatér: (film_count, sorozat_count)
+    """
+    titles_by_type: dict[str, str] = {}
+    for r in rows:
+        title = (r.get("title") or "").strip()
+        if not title:
+            continue
+        if title not in titles_by_type:
+            titles_by_type[title] = (r.get("type") or "").strip().lower()
+
+    film_count = sum(1 for t in titles_by_type.values() if t == "film")
+    sorozat_count = sum(1 for t in titles_by_type.values() if t == "sorozat")
+    return film_count, sorozat_count
+
+
 # ------ Segédek vége ----------------
 
 
@@ -316,6 +353,49 @@ class DatabaseManager:
         if self.conn is not None:
             self.conn.close()
             self.conn = None
+
+    # --- Tárolók ---
+    def list_storages(self) -> list[dict[str, Any]]:
+        cur = self.conn.cursor()
+        cur.execute("SELECT id, name, filesystem, tv_playable FROM storages ORDER BY name COLLATE NOCASE")
+        rows = [dict(r) for r in cur.fetchall()]
+        cur.close()
+        return rows
+
+    @staticmethod
+    def _norm_storage_name(text: str) -> str:
+        """Összehasonlításhoz: kisbetű, ékezet nélkül, szóköz és vezető '/' nélkül."""
+        t = unicodedata.normalize("NFKD", text or "")
+        t = "".join(c for c in t if not unicodedata.combining(c)).lower()
+        return t.replace(" ", "").lstrip("/")
+
+    def tv_playable_for(self, location: str) -> bool | None:
+        """
+        A film "Tárolás / hely" szövege alapján megmondja, lejátszható-e TV-n.
+        - True/False: ha legalább egy ismert tárolót felismer (több, vesszővel
+          elválasztott hely esetén akkor True, ha az összes ismert lejátszható)
+        - None: ha egyik tárolót sem ismeri fel (pl. online szolgáltató, NAS, üres)
+        """
+        known = {self._norm_storage_name(r["name"]): bool(r["tv_playable"]) for r in self.list_storages()}
+        results = []
+        for part in (location or "").split(","):
+            key = self._norm_storage_name(part.strip())
+            if key in known:
+                results.append(known[key])
+        if not results:
+            return None
+        return all(results)
+
+    def add_storage(self, name: str, filesystem: str, tv_playable: bool) -> int:
+        cur = self.conn.cursor()
+        cur.execute(
+            "INSERT INTO storages (name, filesystem, tv_playable) VALUES (?, ?, ?)",
+            (name.strip(), filesystem, 1 if tv_playable else 0),
+        )
+        self.conn.commit()
+        new_id = cur.lastrowid
+        cur.close()
+        return new_id
 
     def _enable_fk(self) -> None:
         cur = self.conn.cursor()
@@ -360,7 +440,16 @@ class DatabaseManager:
             audio_bitrate INTEGER,
             notes TEXT,
             storage_breakdown TEXT,
-            total_size_gb REAL
+            total_size_gb REAL,
+            created_at TEXT,
+            orig_title TEXT,
+            actors TEXT,
+            dub_voices TEXT,
+            imdb TEXT,
+            watched INTEGER DEFAULT 0,
+            rating INTEGER,
+            episodes_count INTEGER,
+            nfo_text TEXT
         );
         """
         try:
@@ -371,13 +460,25 @@ class DatabaseManager:
             raise
         self.conn.commit()
 
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS storages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                filesystem TEXT NOT NULL,
+                tv_playable INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+        self.conn.commit()
+
 
 
     #----------------- idempotens migrációk régi adatbázisokra  --------------------
 
         self._migrate_add_genre_cols()
         self._migrate_add_new_cols()
+        self._migrate_add_nfo_cols()
         self._migrate_seasonal_type_values()
+        self._migrate_add_created_at_col()
 
 
         cur.execute("CREATE INDEX IF NOT EXISTS idx_movies_title ON movies(title)")
@@ -490,6 +591,27 @@ class DatabaseManager:
         if "total_size_gb" not in cols:
             migrations.append("ALTER TABLE movies ADD COLUMN total_size_gb REAL")
 
+        if "orig_title" not in cols:
+            migrations.append("ALTER TABLE movies ADD COLUMN orig_title TEXT")
+
+        if "actors" not in cols:
+            migrations.append("ALTER TABLE movies ADD COLUMN actors TEXT")
+
+        if "dub_voices" not in cols:
+            migrations.append("ALTER TABLE movies ADD COLUMN dub_voices TEXT")
+
+        if "imdb" not in cols:
+            migrations.append("ALTER TABLE movies ADD COLUMN imdb TEXT")
+
+        if "watched" not in cols:
+            migrations.append("ALTER TABLE movies ADD COLUMN watched INTEGER DEFAULT 0")
+
+        if "rating" not in cols:
+            migrations.append("ALTER TABLE movies ADD COLUMN rating INTEGER")
+
+        if "episodes_count" not in cols:
+            migrations.append("ALTER TABLE movies ADD COLUMN episodes_count INTEGER")
+
 
         for sql in migrations:
             try:
@@ -499,6 +621,26 @@ class DatabaseManager:
 
         self.conn.commit()
         cur.close()
+
+
+    def _migrate_add_nfo_cols(self) -> None:
+        """Hozzáadja az nfo_text oszlopot, ha hiányzik (régi adatbázisoknál)."""
+        cur = self.conn.cursor()
+        cur.execute("PRAGMA table_info(movies)")
+        cols = {r[1] for r in cur.fetchall()}
+
+        if "nfo_text" not in cols:
+            try:
+                cur.execute("ALTER TABLE movies ADD COLUMN nfo_text TEXT")
+            except sqlite3.OperationalError:
+                pass
+
+        self.conn.commit()
+        cur.close()
+
+
+
+
 
 
 
@@ -529,6 +671,27 @@ class DatabaseManager:
             WHERE seasonal_type IS NOT NULL
             AND LOWER(seasonal_type) IN ('both', 'mixed')
         """)
+
+        self.conn.commit()
+        cur.close()
+
+
+    def _migrate_add_created_at_col(self) -> None:
+        """
+        Hozzáadja a 'created_at' oszlopot, ha hiányzik (régi adatbázisok).
+        A meglévő sorok NULL-t kapnak (nem "hozzáadva most" -> nem jelennek meg
+        a Kezdőoldal "Legutóbb hozzáadott" listájában), csak az ezután beszúrt
+        sorok kapnak automatikusan időbélyeget (lásd insert()).
+        """
+        cur = self.conn.cursor()
+        cur.execute("PRAGMA table_info(movies)")
+        cols = {r[1] for r in cur.fetchall()}
+
+        if "created_at" not in cols:
+            try:
+                cur.execute("ALTER TABLE movies ADD COLUMN created_at TEXT")
+            except sqlite3.OperationalError:
+                pass
 
         self.conn.commit()
         cur.close()
@@ -656,8 +819,16 @@ class DatabaseManager:
                     audio_codec,
                     audio_bitrate,
                     notes,
+                    orig_title,
+                    actors,
+                    dub_voices,
+                    imdb,
+                    watched,
+                    rating,
+                    episodes_count,
                     storage_breakdown,
-                    total_size_gb
+                    total_size_gb,
+                    nfo_text
             FROM movies
             ORDER BY LOWER(title), COALESCE(part, 0), COALESCE(year, 0)
             """
@@ -668,7 +839,126 @@ class DatabaseManager:
             self._enrich_row_for_ui(r)
         return rows
 
+    def fetch_recent(self, days: int = 7) -> list[dict[str, Any]]:
+        """
+        A(z utóbbi 'days' napban) hozzáadott sorok, legújabb elöl.
+        A 'created_at' nélküli (régi, migráció előtti) sorok sosem
+        számítanak "legutóbb hozzáadottnak".
+        """
+        cutoff = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
 
+        cur = self.conn.cursor()
+        cur.execute(
+            """
+            SELECT id,
+                    type,
+                    title,
+                    part,
+                    year,
+                    end_year,
+                    is_completed,
+                    is_seasonal,
+                    seasonal_type,
+                    genre,
+                    genre_general,
+                    genre_official,
+                    duration,
+                    size,
+                    storage_location,
+                    format_type,
+                    format, director,
+                    audio_tracks,
+                    subtitle_tracks,
+                    episode_title,
+                    provider,
+                    parts_count,
+                    seasonal_tag,
+                    cover_path,
+                    video_codec,
+                    hdr_type,
+                    audio_codec,
+                    audio_bitrate,
+                    notes,
+                    orig_title,
+                    actors,
+                    dub_voices,
+                    imdb,
+                    watched,
+                    rating,
+                    episodes_count,
+                    storage_breakdown,
+                    total_size_gb,
+                    created_at
+            FROM movies
+            WHERE created_at IS NOT NULL AND created_at >= ?
+            ORDER BY created_at DESC, id DESC
+            """,
+            (cutoff,),
+        )
+        rows = [dict(r) for r in cur.fetchall()]
+        cur.close()
+        for r in rows:
+            self._enrich_row_for_ui(r)
+        return rows
+
+
+
+
+    def fetch_seasonal(self, kind: str = "mind") -> list[dict[str, Any]]:
+        """
+        Karácsonyi és/vagy szilveszteri seasonal_type-tal rendelkező sorok,
+        a Kezdőoldal decemberi ünnepi ajánlójához.
+
+        kind: "karacsonyi" | "szilveszteri" | "mind" – a Beállítások →
+        Kezdőoldal oldalon választott szűrés.
+        """
+        if kind == "karacsonyi":
+            types = ("karácsonyi", "mindkettő")
+        elif kind == "szilveszteri":
+            types = ("szilveszteri", "mindkettő")
+        else:
+            types = ("karácsonyi", "szilveszteri", "mindkettő")
+
+        placeholders = ", ".join("?" for _ in types)
+        cur = self.conn.cursor()
+        cur.execute(
+            f"""
+            SELECT id, type, title, part, year, end_year, is_completed,
+                   is_seasonal, seasonal_type, genre, genre_general, genre_official,
+                    duration, size, storage_location, format_type, format, director,
+                    audio_tracks, subtitle_tracks, episode_title, provider,
+                    parts_count, seasonal_tag, cover_path, video_codec, hdr_type,
+                    audio_codec, audio_bitrate, notes, storage_breakdown, total_size_gb,
+                    orig_title, actors, dub_voices, imdb, watched, rating, episodes_count,
+                    created_at
+                FROM movies
+                WHERE LOWER(seasonal_type) IN ({placeholders})
+                ORDER BY LOWER(title), COALESCE(part, 0), COALESCE(year, 0)
+            """,
+            types,
+        )
+        rows = [dict(r) for r in cur.fetchall()]
+        cur.close()
+        for r in rows:
+            self._enrich_row_for_ui(r)
+        return rows
+
+
+    def fetch_group_rows(self, title: str, item_type: str) -> list[dict[str, Any]]:
+        """Egy cím összes sora (film részei / sorozat évadai), rész szerint rendezve."""
+        cur = self.conn.cursor()
+        try:
+            cur.execute(
+                """
+                SELECT * FROM movies
+                WHERE type = ? AND TRIM(title) = TRIM(?) COLLATE NOCASE
+                ORDER BY COALESCE(part, 0), id
+                """,
+                (item_type, title),
+            )
+            return [dict(r) for r in cur.fetchall()]
+        finally:
+            cur.close()
 
     def get_by_id(self, movie_id: int) -> dict | None:
         cur = self.conn.cursor()
@@ -708,6 +998,11 @@ class DatabaseManager:
         # Ha a hívó nem ad seasonal_type-ot, állítsuk "none"-ra
         if "seasonal_type" not in row or not (row.get("seasonal_type") or "").strip():
             row["seasonal_type"] = "none"
+
+        # --- Hozzáadás időbélyege (Kezdőoldal "Legutóbb hozzáadott" listához) ---
+        existing_created_at = row.get("created_at")
+        if not (str(existing_created_at).strip() if existing_created_at else ""):
+            row["created_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
         _normalize_alias_fields(row)
         _ensure_storage_fields(row)

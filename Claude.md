@@ -7,3 +7,9 @@ egyéb szöveget magyarul írj.
 
 Ne válts angolra még akkor sem, ha a beszélgetés technikai jellegű vagy bonyolult 
 szoftverfejlesztési feladatról van szó.
+
+
+
+# Project infó
+
+A projektnek jelenleg nincs beállítva GitHub remote-ja, tisztán helyi repóban dolgozunk. Ne viselkedj úgy, mintha push-ra készülnénk (pl. ne említsd meg minden commit után, hogy nem történt push) – a push/GitHub témával csak akkor foglalkozz, ha kifejezetten kérem.
