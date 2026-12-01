@@ -17,6 +17,7 @@ Osztályok 1: class SettingsDialog(QDialog)
 from __future__ import annotations
 
 from config import APP_NAME, APP_ORG
+from wizard.storage_wizard import TV_FS_SETTINGS_KEY, load_tv_filesystems
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -27,7 +28,9 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
+    QPushButton,
     QRadioButton,
     QStackedWidget,
     QVBoxLayout,
@@ -73,6 +76,7 @@ class SettingsDialog(QDialog):
         self._nav_list.addItem("Általános")
         self._nav_list.addItem("Megjelenítés")
         self._nav_list.addItem("Kezdőoldal")
+        self._nav_list.addItem("Tárolók")
         self._nav_list.addItem("Naplózás")
         self._nav_list.addItem("Fejlesztői")
         self._nav_list.setFixedWidth(160)
@@ -87,19 +91,22 @@ class SettingsDialog(QDialog):
         self._page_general = QWidget()
         self._page_appearance = QWidget()
         self._page_home = QWidget()
+        self._page_storages = QWidget()
         self._page_logging = QWidget()
         self._page_developer = QWidget()
 
         self._stack.addWidget(self._page_general)  # index 0
         self._stack.addWidget(self._page_appearance)  # index 1
         self._stack.addWidget(self._page_home)      # index 2
-        self._stack.addWidget(self._page_logging)  # index 3
-        self._stack.addWidget(self._page_developer)  # index 4
+        self._stack.addWidget(self._page_storages)  # index 3
+        self._stack.addWidget(self._page_logging)  # index 4
+        self._stack.addWidget(self._page_developer)  # index 5
 
         # Oldalak UI-jának felépítése
         self._build_general_page()
         self._build_appearance_page()
         self._build_home_page()
+        self._build_storages_page()
         self._build_logging_page()
         self._build_developer_page()
 
@@ -227,7 +234,58 @@ class SettingsDialog(QDialog):
 
 
     # ------------------------------------------------------------------
-    # 4. oldal: Naplózás
+    # 4. oldal: Tárolók
+    # ------------------------------------------------------------------
+    def _build_storages_page(self) -> None:
+        layout = QVBoxLayout(self._page_storages)
+
+        group = QGroupBox("TV által ismert fájlrendszerek", self._page_storages)
+        g_layout = QVBoxLayout(group)
+
+        info = QLabel(
+            "Az itt felsorolt fájlrendszereket a TV-d lejátssza. Az új tárolók "
+            "felvételekor a program ez alapján írja ki a „Lejátszható TV-n” értéket "
+            "(a nem szereplő fájlrendszer = Nem).",
+            group,
+        )
+        info.setWordWrap(True)
+        g_layout.addWidget(info)
+
+        self.lst_tv_fs = QListWidget(group)
+        g_layout.addWidget(self.lst_tv_fs)
+
+        row = QHBoxLayout()
+        self.edit_tv_fs = QLineEdit(group)
+        self.edit_tv_fs.setPlaceholderText("pl. NTFS")
+        self.btn_tv_fs_add = QPushButton("Hozzáadás", group)
+        self.btn_tv_fs_remove = QPushButton("Kijelölt törlése", group)
+        row.addWidget(self.edit_tv_fs, 1)
+        row.addWidget(self.btn_tv_fs_add)
+        row.addWidget(self.btn_tv_fs_remove)
+        g_layout.addLayout(row)
+
+        self.edit_tv_fs.returnPressed.connect(self._add_tv_fs)
+        self.btn_tv_fs_add.clicked.connect(self._add_tv_fs)
+        self.btn_tv_fs_remove.clicked.connect(self._remove_tv_fs)
+
+        layout.addWidget(group)
+        layout.addStretch(1)
+
+    def _add_tv_fs(self) -> None:
+        name = self.edit_tv_fs.text().strip()
+        if not name:
+            return
+        existing = {self.lst_tv_fs.item(i).text().lower() for i in range(self.lst_tv_fs.count())}
+        if name.lower() not in existing:
+            self.lst_tv_fs.addItem(name)
+        self.edit_tv_fs.clear()
+
+    def _remove_tv_fs(self) -> None:
+        for item in self.lst_tv_fs.selectedItems():
+            self.lst_tv_fs.takeItem(self.lst_tv_fs.row(item))
+
+    # ------------------------------------------------------------------
+    # 5. oldal: Naplózás
     # ------------------------------------------------------------------
     def _build_logging_page(self) -> None:
         layout = QVBoxLayout(self._page_logging)
@@ -290,7 +348,7 @@ class SettingsDialog(QDialog):
         layout.addStretch(1)
 
     # ------------------------------------------------------------------
-    # 5. oldal: Fejlesztői
+    # 6. oldal: Fejlesztői
     # ------------------------------------------------------------------
     def _build_developer_page(self) -> None:
         layout = QVBoxLayout(self._page_developer)
@@ -405,6 +463,10 @@ class SettingsDialog(QDialog):
 
 
 
+        # --- Tárolók: TV által ismert fájlrendszerek ---
+        self.lst_tv_fs.clear()
+        self.lst_tv_fs.addItems(load_tv_filesystems())
+
         # --- Naplózás ---
         logging_enabled = s.value("logging/enabled", True, bool)
         log_level = s.value("logging/level", "INFO")
@@ -463,6 +525,12 @@ class SettingsDialog(QDialog):
         show_cover = self.chk_show_cover_on_card.isChecked()
         s.setValue("General/show_cover_on_card", show_cover)
         s.setValue("show_cover_on_card", show_cover)
+
+        # Tárolók: TV által ismert fájlrendszerek
+        s.setValue(
+            TV_FS_SETTINGS_KEY,
+            [self.lst_tv_fs.item(i).text() for i in range(self.lst_tv_fs.count())] or [""],
+        )
 
         # Naplózás
         s.setValue("logging/enabled", self.chk_logging_enabled.isChecked())
