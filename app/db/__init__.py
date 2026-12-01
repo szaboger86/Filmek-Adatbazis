@@ -1,1 +1,2 @@
 from .database_manager import DatabaseManager as DatabaseManager
+from .database_manager import count_films_and_series as count_films_and_series

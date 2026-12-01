@@ -124,7 +124,7 @@ find "$PACKAGE_DIR" -type f -name "*.pyo" -delete
 
 # Csomag építése
 # A kimeneti fájl neve mindig a BASE_PACKAGE_NAME-et, a verziószámot és a
-# build csatornát tartalmazza (pl. filmek-adatbazis-10.2.1-preview.deb),
+# build csatornát tartalmazza (pl. filmek-adatbazis-10.3.0-preview.deb),
 # függetlenül attól, hogy a csomag belső neve (PACKAGE_NAME) ettől eltér-e
 # (ld. IS_PREVIEW_BUILD fent — az csak a párhuzamos telepíthetőséghez kell).
 OUTPUT_FILE="$DIST_DIR/${BASE_PACKAGE_NAME}-${VERSION}-${CHANNEL}.deb"

@@ -1,8 +1,9 @@
 # /app/views/home_page.py
 # --------------------------
 
-from config import resolve_cover_path
-from PySide6.QtCore import QEvent, Qt
+from datetime import datetime
+from config import resolve_cover_path, APP_NAME, APP_ORG
+from PySide6.QtCore import QEvent, Qt, QSettings
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QFrame,
@@ -15,10 +16,16 @@ from PySide6.QtWidgets import (
 
 # ---- Helper függvények -----
 
-def _group_latest_by_title(rows: list[dict], limit: int = 10) -> list[dict]:
+def _group_latest_by_title(rows: list[dict], limit: int = 20) -> list[dict]:
+    """
+    rows: már "legújabb elöl" sorrendben (pl. DatabaseManager.fetch_recent()).
+    Egy címhez (pl. sorozat évadai, film részei) egy kártya jár - a
+    legfrissebb sora a mérvadó, a borítót viszont a régebbi sorokból is
+    átvesszük, ha a legfrissebbnél nincs borító.
+    """
     grouped: dict[str, dict] = {}
 
-    for row in reversed(rows):
+    for row in rows:
         title = (row.get("title") or "").strip()
         if not title:
             continue
@@ -195,11 +202,23 @@ class HomePage(QWidget):
     def reload(self) -> None:
         self._clear_content()
 
-        rows = self.dbm.fetch_all()
-        latest = _group_latest_by_title(rows, limit=10)
-
-
+        rows = self.dbm.fetch_recent(days=7)
+        latest = _group_latest_by_title(rows)
         self._add_section("Legutóbb hozzáadott", latest)
+
+        if datetime.now().month == 12:
+            settings = QSettings(APP_ORG, APP_NAME)
+            seasonal_kind = settings.value("home/seasonal_promo", "mind")
+
+            seasonal_rows = self.dbm.fetch_seasonal(seasonal_kind)
+            seasonal = _group_latest_by_title(seasonal_rows, limit=len(seasonal_rows) or 1)
+
+            title_map = {
+                "karacsonyi": "Karácsonyi ajánló",
+                "szilveszteri": "Szilveszteri ajánló",
+                "mind": "Karácsonyi és szilveszteri ajánló",
+            }
+            self._add_section(title_map.get(seasonal_kind, "Ünnepi ajánló"), seasonal)
 
         self.content.addStretch()
         self.container.adjustSize()
