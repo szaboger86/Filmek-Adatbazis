@@ -27,6 +27,7 @@ from config import (
     USE_WIZARD_FOR_NEW,
     ui,
 )
+from datasync.sync_ui import SyncController
 from db import DatabaseManager, count_films_and_series
 from dialogs.edit_dialog import EditDialog
 from dialogs.help_dialog import DatabaseLocationsDialog, HelpTopicsDialog
@@ -49,6 +50,7 @@ from PySide6.QtWidgets import (
     QGraphicsOpacityEffect,
     QGridLayout,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMainWindow,
@@ -167,6 +169,10 @@ class MainWindow(QMainWindow):
         act_export.triggered.connect(self.export_db)
         data_menu.addAction(act_import)
         data_menu.addAction(act_export)
+        data_menu.addSeparator()
+        act_sync = QAction("Szinkronizálás (GitHub)…", self)
+        act_sync.triggered.connect(lambda: self.sync.show_dialog())
+        data_menu.addAction(act_sync)
 
         # - Súgó menü
         help_menu = menubar.addMenu("Súgó")
@@ -465,6 +471,10 @@ class MainWindow(QMainWindow):
         self.status_count_label = QLabel("")
         self.statusBar().addPermanentWidget(self.status_count_label)
 
+        # --- Adatszinkron (GitHub, két gép között) – jelző az állapotsor bal oldalán ---
+        self.sync = SyncController(self)
+        self.statusBar().addWidget(self.sync.indicator)
+
         print("TOOLBARS:", [tb.windowTitle() for tb in self.findChildren(QToolBar)])
 
     def load_ui_settings(self) -> None:
@@ -503,7 +513,7 @@ class MainWindow(QMainWindow):
 
     # --- Beállítások ablak ---
     def open_settings_dialog(self) -> None:
-        dlg = SettingsDialog(self, default_db_path=str(DB_PATH))
+        dlg = SettingsDialog(self, default_db_path=str(DB_PATH), sync_controller=self.sync)
         if dlg.exec() == QDialog.Accepted:
             app = QApplication.instance()
             if app is not None:
@@ -1330,7 +1340,23 @@ class MainWindow(QMainWindow):
         dlg = LogWindow(LOG_PATH, self)
         dlg.exec()
 
+    def on_sync_data_changed(self) -> None:
+        """A szinkron a másik gépről jött adatot írt az adatbázisba: az oldalak újratöltése."""
+        self._db_dirty = True
+        index = self.stack.currentIndex()
+        if index == 1:
+            self.reload_data()
+        elif index == 0:
+            self.home.reload()
+        elif index == 2:
+            self.storages_page.reload()
+
     def closeEvent(self, e):
+        try:
+            if hasattr(self, "sync"):
+                self.sync.sync_on_quit()
+        except Exception:
+            LOGGER.exception("Szinkron kilépéskor")
         try:
             if hasattr(self, "db") and self.db:
                 self.db.close()
@@ -1341,24 +1367,99 @@ class MainWindow(QMainWindow):
     def on_clear_database(self) -> None:
         """
         „Mindent töröl” gomb eseménykezelője.
-        Megerősítés után kiüríti az adatbázist és frissíti az UI-t.
+        - Szinkron nélkül: megerősítés után kiüríti a helyi adatbázist (a régi működés).
+        - Bekötött GitHub-szinkronnál menü: csak a helyi / csak a GitHubon lévő /
+          mindenhol – mert a helyi ürítést a szinkron különben a többi gépre is átvinné.
         """
-        reply = QMessageBox.warning(
-            self,
-            "Adatbázis ürítése",
-            (
-                "Biztosan törölni szeretnéd az ÖSSZES filmet és sorozatot "
-                "az adatbázisból?\n\n"
-                "Ez a művelet NEM vonható vissza!"
-            ),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-
-        if reply != QMessageBox.StandardButton.Yes:
-            LOGGER.info("Adatbázis ürítés megszakítva a felhasználó által.")
+        if not self.sync.configured():
+            if self._confirm_clear(
+                "Biztosan törölni szeretnéd az ÖSSZES filmet és sorozatot az adatbázisból?"
+                "<br><br>Ez a művelet NEM vonható vissza!"
+            ):
+                self._clear_local_db()
             return
 
+        menu = QMenu(self.clear_db_button)
+        act_local = menu.addAction("Csak a helyi adatok (ezen a gépen)…")
+        act_remote = menu.addAction("Csak a GitHubon lévő adatok…")
+        menu.addSeparator()
+        act_all = menu.addAction("Mindenhol (helyi, GitHub és a többi gép)…")
+        btn = self.clear_db_button
+        chosen = menu.exec(btn.mapToGlobal(btn.rect().bottomLeft()))
+        branch = self.sync.branch
+        if chosen is act_local:
+            self._clear_local_only()
+        elif chosen is act_remote:
+            if self._confirm_clear(
+                f"Biztosan törlöd a <b>GitHubon lévő</b> adatokat (<b>{branch}</b> ág)?<br><br>"
+                "<b>A szinkronizált adatokat érinti:</b> a GitHubról az adatok és a "
+                "korábbi állapotaik is törlődnek.<br>"
+                "Ezen a gépen a filmek megmaradnak, a szinkron leválik. A többi gépen is "
+                "válaszd le a szinkront, különben a következő szinkronjuk visszatölti az "
+                "adatokat.",
+                strong=True,
+            ):
+                ok, err = self.sync.delete_remote_data()
+                if ok:
+                    QMessageBox.information(
+                        self, "GitHubos adatok törölve",
+                        f"A GitHubon lévő adatok ({branch} ág) törölve, ez a gép leválasztva.",
+                    )
+                else:
+                    QMessageBox.warning(self, "Hiba", f"A törlés nem sikerült.\n\n{err}")
+        elif chosen is act_all:
+            if self._confirm_clear(
+                "Biztosan törölni szeretnéd az ÖSSZES filmet és sorozatot?<br><br>"
+                "<b>A szinkronizált adatokat is érinti:</b> az ürítés a GitHubra, és a "
+                "következő szinkronnál az összes bekötött gépre is átkerül.<br><br>"
+                "Előtte biztonsági mentés készül; a régi állapot a GitHubos tároló "
+                "történetében is megmarad.",
+                strong=True,
+            ):
+                self.sync.backup_now()
+                if self._clear_local_db():
+                    self.sync.start_sync(manual=True)
+
+    def _confirm_clear(self, html: str, strong: bool = False) -> bool:
+        """Ürítés megerősítése. strong: a stabil (éles) változatnál a GitHubot érintő
+        törléshez a TÖRLÉS szót is be kell gépelni."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Adatbázis ürítése")
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setText(html)
+        box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        box.setDefaultButton(QMessageBox.StandardButton.No)
+        if box.exec() != QMessageBox.StandardButton.Yes:
+            LOGGER.info("Adatbázis ürítés megszakítva a felhasználó által.")
+            return False
+        if strong and self.sync.branch == "main":
+            text, ok = QInputDialog.getText(
+                self, "Megerősítés",
+                "Ez a valódi (stabil) adataidat érinti.\nA folytatáshoz írd be: TÖRLÉS",
+            )
+            if not ok or text.strip().upper() != "TÖRLÉS":
+                LOGGER.info("Adatbázis ürítés megszakítva (nincs begépelt megerősítés).")
+                return False
+        return True
+
+    def _clear_local_only(self) -> None:
+        if not self._confirm_clear(
+            "Biztosan törölni szeretnéd az ÖSSZES filmet és sorozatot <b>ezen a gépen</b>?"
+            "<br><br><b>A szinkronizált (GitHubon lévő) adatokat nem érinti:</b> a szinkron "
+            "ezen a gépen leválik, így az ürítés nem jut el a többi géphez. Újrabekötéskor "
+            "a filmek visszajönnek.<br><br>Előtte biztonsági mentés készül."
+        ):
+            return
+        self.sync.backup_now()
+        ok, err = self.sync.disconnect_sync()
+        if not ok:
+            QMessageBox.warning(self, "Hiba", f"A szinkron leválasztása nem sikerült – nem "
+                                              f"ürítettem.\n\n{err}")
+            return
+        self._clear_local_db()
+
+    def _clear_local_db(self) -> bool:
         try:
             deleted = self.dbm.clear_all_movies()
 
@@ -1375,6 +1476,7 @@ class MainWindow(QMainWindow):
                 sb.showMessage(msg, 5000)
 
             QMessageBox.information(self, "Adatbázis ürítve", msg)
+            return True
 
         except Exception as e:
             LOGGER.exception("Hiba az adatbázis ürítése közben")
@@ -1383,3 +1485,4 @@ class MainWindow(QMainWindow):
                 "Hiba",
                 f"Nem sikerült üríteni az adatbázist.\n\n{e}",
             )
+            return False

@@ -192,6 +192,54 @@ TOPICS: list[tuple[str, str]] = [
         """,
     ),
     (
+        "Szinkronizálás két gép között (GitHub)",
+        """
+        <h2>Szinkronizálás két gép között</h2>
+        <p>Két gépen ugyanazokat a filmeket láthatod: a program egy <b>saját, privát
+        GitHub-tárolón</b> keresztül tartja egyformán az adatokat (a borítókkal együtt).</p>
+        <h3>Beállítás (gépenként egyszer)</h3>
+        <ol>
+            <li>Kell egy <b>SSH-kulcs</b>, ami hozzá van adva a GitHub-fiókodhoz.</li>
+            <li>Egy <b>privát</b>, üres tároló a GitHubon (README nélkül), pl.
+                <i>filmekadatbazis-adat</i>. A <i>Tároló létrehozása a GitHubon…</i> gomb
+                megnyitja a létrehozó oldalt.</li>
+            <li><b>Adatok → Szinkronizálás (GitHub)…</b>: a cím (pl.
+                <code>git@github.com:felhasznalo/filmekadatbazis-adat.git</code>),
+                <i>Kapcsolat ellenőrzése</i>, majd <i>Bekötés</i>.</li>
+        </ol>
+        <h3>Működés</h3>
+        <ul>
+            <li>Indításkor, módosítás után fél perccel, 5 percenként és kilépéskor
+                magától szinkronizál (kikapcsolható: ekkor a <i>Szinkronizálás most</i>
+                gombbal megy).</li>
+            <li>Az állapotsor bal oldalán látszik az állapot; kattintásra nyílik az ablak.</li>
+            <li>Ha mindkét gépen dolgoztál, a program <b>filmenként</b> összefésüli a
+                változásokat: az új filmek és a különböző mezők módosításai mindkét gépről
+                megmaradnak.</li>
+            <li>Ha ugyanannak a filmnek ugyanazt a mezőjét írtad át mindkét gépen
+                (<b>ütközés</b>), megkérdezi, melyik változat maradjon. <i>Később döntök</i>
+                esetén semmi nem változik.</li>
+            <li>A másik gépről jött adat beírása előtt mindig <b>biztonsági mentés</b>
+                készül (az utolsó 10 marad; a szinkron ablakból megnyitható a mappájuk).</li>
+            <li>A stabil, az előzetes és a forrásból futtatott változat <b>külön ágon</b>
+                szinkronizál, így a próbák nem keverednek a valódi adatokkal.</li>
+        </ul>
+        <h3>Ürítés („Mindent töröl”) bekötött szinkronnál</h3>
+        <ul>
+            <li><b>Csak a helyi adatok</b> – ezen a gépen ürít, és leválasztja a szinkront;
+                a GitHub és a többi gép érintetlen. Újrabekötéskor a filmek visszajönnek.</li>
+            <li><b>Csak a GitHubon lévő adatok</b> – a GitHubról törli az adatokat (a korábbi
+                állapotaikkal együtt), ez a gép leválik, a helyi filmek maradnak. A többi gépet
+                is le kell választani, különben visszatöltik az adataikat.</li>
+            <li><b>Mindenhol</b> – ürít, és a szinkron a GitHubra és a többi gépre is átviszi
+                (azok rákérdeznek, előtte biztonsági mentés készül).</li>
+        </ul>
+        <p>A stabil változatban a GitHubot érintő törléshez a <b>TÖRLÉS</b> szót is be kell
+        gépelni.</p>
+        <p>A beállítások (téma, nézet, stb.) nem utaznak – ezek gépenként külön vannak.</p>
+        """,
+    ),
+    (
         "Beállítások",
         """
         <h2>Beállítások</h2>

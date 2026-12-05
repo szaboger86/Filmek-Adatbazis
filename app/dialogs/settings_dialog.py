@@ -52,6 +52,8 @@ class SettingsDialog(QDialog):
         parent: QWidget | None = None,
         default_db_path: str | None = None,
         log_file_path: str | None = None,
+        sync_controller=None,
+        start_page: str | None = None,
     ) -> None:
         super().__init__(parent)
 
@@ -110,9 +112,30 @@ class SettingsDialog(QDialog):
         self._build_logging_page()
         self._build_developer_page()
 
+        # Szinkronizálás (GitHub) lap – a Tárolók után. A gombjai azonnal hatnak
+        # (nem az OK-ra), ugyanaz a panel, mint az Adatok → Szinkronizálás ablakban.
+        sync_row = None
+        if sync_controller is not None:
+            from datasync.sync_ui import SyncPanel
+
+            sync_row = 4
+            self._page_sync = QWidget()
+            sync_layout = QVBoxLayout(self._page_sync)
+            note = QLabel(
+                "Az ezen a lapon lévő gombok azonnal érvényesek – nem kell hozzá az OK.",
+                self._page_sync,
+            )
+            note.setWordWrap(True)
+            note.setStyleSheet("color: gray;")
+            sync_layout.addWidget(SyncPanel(sync_controller, self._page_sync), 1)
+            sync_layout.addWidget(note)
+            self._nav_list.insertItem(sync_row, "Szinkronizálás")
+            self._stack.insertWidget(sync_row, self._page_sync)
+            self.resize(max(self.width(), 980), max(self.height(), 700))
+
         # Navigáció összekötése a stack-kel
         self._nav_list.currentRowChanged.connect(self._stack.setCurrentIndex)
-        self._nav_list.setCurrentRow(0)
+        self._nav_list.setCurrentRow(sync_row if start_page == "sync" and sync_row else 0)
 
         # Gombok: OK / Mégse
         button_box = QDialogButtonBox(
