@@ -36,6 +36,28 @@
 
 <section class="ver">
 
+    <h2>Verzió 10.4.0 — 2026-12-05</h2>
+    <ul>
+        <li><b>Új:</b> adatszinkron két gép között egy saját, privát GitHub-tárolón keresztül
+            (<i>Adatok → Szinkronizálás (GitHub)…</i> és <i>Beállítások → Szinkronizálás</i>).
+            Filmenként, mezőnként összefésül; ütközésnél rákérdez, melyik változat maradjon.
+            A borítók is átkerülnek.</li>
+        <li><b>Új:</b> állapotjelző az állapotsor bal oldalán; automatikus szinkron indításkor,
+            módosítás után, 5 percenként és kilépéskor; szinkron leválasztása.</li>
+        <li><b>Új:</b> „Mindent töröl” bekötött szinkronnál: csak a helyi / csak a GitHubon
+            lévő / mindenhol (a stabil változatban a GitHubot érintő törléshez a TÖRLÉS szót
+            is be kell gépelni).</li>
+        <li><b>Biztonság:</b> a másik gépről jött adat beírása előtt mindig biztonsági mentés
+            készül; a stabil, az előzetes és a forrásból futtatott változat külön ágon
+            szinkronizál.</li>
+        <li><b>Javítás:</b> telepített programban az új borítók a saját adatmappába kerülnek
+            (a <code>/usr/share</code> alatti mappa nem írható).</li>
+    </ul>
+
+</section>
+
+<section class="ver">
+
     <h2>Verzió 10.3.1 — 2026-11-10</h2>
     <ul>
         <li><b>UX:</b> Súgó → Témakörök átalakítva: bal oldalt témalista, jobb oldalt a leírás;
