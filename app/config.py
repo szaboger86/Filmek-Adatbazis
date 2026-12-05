@@ -89,7 +89,7 @@ else:
 
 ICON_PATH = ROOT / "ikonok" / "filmek.ico"
 PROVIDERS_DIR = ROOT / "ikonok" / "providers"
-COVER_DIR = ROOT / "cover"
+COVER_DIR = ROOT / "cover"  # a programmal együtt érkező borítók (telepítve: csak olvasható)
 
 
 APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -98,6 +98,15 @@ CONFIG_PATH = APP_DATA_DIR / "Movies7.conf"
 DB_PATH = APP_DATA_DIR / "movies.db"
 LOG_DIR = APP_DATA_DIR / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
+
+# Saját borítómappa az adatmappában: ide kerülnek a szinkronnal a másik gépről jött
+# borítók, és ide másolódnak az új borítók, ha a COVER_DIR nem írható (telepített program).
+USER_COVER_DIR = APP_DATA_DIR / "cover"
+
+# Adatszinkron (GitHub): a szinkronmappa (önálló git-repó) és az ág, csatornánként külön,
+# hogy a dev / előzetes próbák ne keveredjenek a valódi adatokkal.
+SYNC_DIR = APP_DATA_DIR / "sync"
+SYNC_BRANCH = {"stable": "main", "preview": "preview"}.get(APP_BUILD_CHANNEL, "dev")
 
 
 # Globális ConfigParser példány
@@ -254,10 +263,12 @@ def normalize_cover_path(path: str | Path | None) -> str:
 
     p = Path(path).expanduser()
 
-    try:
-        return str(p.resolve().relative_to(COVER_DIR.resolve()))
-    except ValueError:
-        return str(p)
+    for base in (COVER_DIR, USER_COVER_DIR):
+        try:
+            return str(p.resolve().relative_to(base.resolve()))
+        except ValueError:
+            continue
+    return str(p)
 
 
 def resolve_cover_path(path: str | Path | None) -> Path | None:
@@ -277,8 +288,16 @@ def resolve_cover_path(path: str | Path | None) -> Path | None:
         return None
 
     if p.is_absolute():
+        if not p.exists():
+            # Másik gépről jött film: a borító a szinkronnal a saját borítómappába került
+            fallback = USER_COVER_DIR / p.name
+            if fallback.exists():
+                return fallback
         return p
 
+    user = USER_COVER_DIR / p
+    if user.exists():
+        return user
     return COVER_DIR / p
 
 
@@ -305,12 +324,12 @@ def ensure_cover_in_dir(path: str | Path | None) -> str:
 
     p = Path(str(path)).expanduser()
 
-    # Ha már relatív, vagy a COVER_DIR alatt van → nincs teendő, csak normalizálunk.
-    try:
-        rel = p.resolve().relative_to(COVER_DIR.resolve())
-        return str(rel)
-    except ValueError:
-        pass
+    # Ha már a COVER_DIR / USER_COVER_DIR alatt van → nincs teendő, csak normalizálunk.
+    for base in (COVER_DIR, USER_COVER_DIR):
+        try:
+            return str(p.resolve().relative_to(base.resolve()))
+        except ValueError:
+            continue
 
     if not p.is_absolute():
         # Relatív, de nem oldható fel a COVER_DIR alá – hagyjuk, ahogy van.
@@ -322,14 +341,22 @@ def ensure_cover_in_dir(path: str | Path | None) -> str:
         LOGGER.warning("Borítókép forrásfájl nem található: %s", p)
         return str(p)
 
-    COVER_DIR.mkdir(parents=True, exist_ok=True)
+    # Telepített programnál a COVER_DIR (/usr/share/...) nem írható: a saját borítómappába.
+    dest_dir = COVER_DIR
+    try:
+        COVER_DIR.mkdir(parents=True, exist_ok=True)
+        if not os.access(COVER_DIR, os.W_OK):
+            dest_dir = USER_COVER_DIR
+    except OSError:
+        dest_dir = USER_COVER_DIR
+    dest_dir.mkdir(parents=True, exist_ok=True)
 
-    target = COVER_DIR / p.name
+    target = dest_dir / p.name
     if target.resolve() != p.resolve():
         stem, suffix = p.stem, p.suffix
         counter = 1
-        while target.exists():
-            target = COVER_DIR / f"{stem}_{counter}{suffix}"
+        while target.exists() or (dest_dir != COVER_DIR and (COVER_DIR / target.name).exists()):
+            target = dest_dir / f"{stem}_{counter}{suffix}"
             counter += 1
 
         try:
