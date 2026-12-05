@@ -1,7 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PACKAGE_NAME="filmek-adatbazis"
+BASE_PACKAGE_NAME="filmek-adatbazis"
+PACKAGE_NAME="$BASE_PACKAGE_NAME"
+
+# Ha a build-select.sh egy git ágból hívta ezt a szkriptet (BUILD_BRANCH),
+# és az nem a 'main', teljesen külön, egymás mellett telepíthető csomagot
+# építünk: külön csomagnév, külön parancs, külön menübejegyzés, külön
+# adatmappa -- így a preview build nem tudja felülírni vagy összekeverni
+# a stabil telepítést.
+IS_PREVIEW_BUILD=0
+if [[ -n "${BUILD_BRANCH:-}" && "$BUILD_BRANCH" != "main" ]]; then
+    PACKAGE_NAME="${BASE_PACKAGE_NAME}-${BUILD_BRANCH}"
+    IS_PREVIEW_BUILD=1
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -42,6 +54,38 @@ mkdir -p "$DIST_DIR"
 # Alap root fájlok másolása
 cp -a "$ROOT_DIR/." "$PACKAGE_DIR/"
 
+
+# Preview build esetén a root/ alól bemásolt, fix nevű fájlokat (parancs,
+# menübejegyzés) átnevezzük/testreszabjuk az egyedi csomagnévre, az APT
+# forrás- és kulcsfájlokat pedig egyáltalán nem tesszük bele (azok csak
+# a hivatalos, main-ről épülő csomaghoz tartoznak).
+if [[ "$IS_PREVIEW_BUILD" -eq 1 ]]; then
+    # Parancs átnevezése, és a benne lévő útvonal igazítása az új
+    # /usr/share/$PACKAGE_NAME/ könyvtárhoz.
+    mv "$PACKAGE_DIR/usr/bin/$BASE_PACKAGE_NAME" "$PACKAGE_DIR/usr/bin/$PACKAGE_NAME"
+    sed -i "s#/usr/share/${BASE_PACKAGE_NAME}/#/usr/share/${PACKAGE_NAME}/#g" \
+        "$PACKAGE_DIR/usr/bin/$PACKAGE_NAME"
+
+    # Saját, elkülönített adatmappa-nevet állítunk be a parancsban, hogy
+    # a config.py NE a stabil verzió film-adatbázisát használja.
+    sed -i "/^exec /i export FILMEK_DATA_DIR_NAME=\"FilmekAdatbazis-Preview\"" \
+        "$PACKAGE_DIR/usr/bin/$PACKAGE_NAME"
+
+    # Menübejegyzés átnevezése és testreszabása (más név/parancs/ikon,
+    # hogy a menüben egyértelműen megkülönböztethető legyen a stabiltól).
+    mv "$PACKAGE_DIR/usr/share/applications/${BASE_PACKAGE_NAME}.desktop" \
+       "$PACKAGE_DIR/usr/share/applications/${PACKAGE_NAME}.desktop"
+    sed -i \
+        -e "s/^Name=.*/Name=Filmek-Adatbázis (Előzetes)/" \
+        -e "s/^Exec=.*/Exec=${PACKAGE_NAME}/" \
+        -e "s/^Icon=.*/Icon=${PACKAGE_NAME}/" \
+        "$PACKAGE_DIR/usr/share/applications/${PACKAGE_NAME}.desktop"
+
+    # Az APT forrás- és kulcsfájl csak a hivatalos (main) csomagba kerüljön,
+    # nehogy két csomag ugyanazt a fájlt akarja telepíteni.
+        rm -rf "$PACKAGE_DIR/etc" "$PACKAGE_DIR/usr/share/keyrings"
+fi
+
 # App másolása
 mkdir -p "$PACKAGE_DIR/usr/share/$PACKAGE_NAME"
 mkdir -p "$PACKAGE_DIR/usr/share/doc/$PACKAGE_NAME"
@@ -67,7 +111,7 @@ fi
 mkdir -p "$PACKAGE_DIR/usr/share/doc/$PACKAGE_NAME"
 
 # DEBIAN/control — control.in sablonból generálva, VERSION behelyettesítve
-sed "s/@VERSION@/$VERSION/" "$SCRIPT_DIR/control.in" > "$DEBIAN_DIR/control"
+sed -e "s/@VERSION@/$VERSION/" -e "s/@PACKAGE_NAME@/$PACKAGE_NAME/" "$SCRIPT_DIR/control.in" > "$DEBIAN_DIR/control"
 
 # Jogosultságok
 chmod 755 "$PACKAGE_DIR/usr/bin/$PACKAGE_NAME"
@@ -79,10 +123,11 @@ find "$PACKAGE_DIR" -type f -name "*.pyc" -delete
 find "$PACKAGE_DIR" -type f -name "*.pyo" -delete
 
 # Csomag építése
-# A kimeneti fájl neve tartalmazza a verziószámot és a build csatornát,
-# pl. filmek-adatbazis-10.1.1-stable.deb — így a különböző ágakról épített
-# csomagok egymás mellett megmaradhatnak a dist/ mappában.
-OUTPUT_FILE="$DIST_DIR/${PACKAGE_NAME}-${VERSION}-${CHANNEL}.deb"
+# A kimeneti fájl neve mindig a BASE_PACKAGE_NAME-et, a verziószámot és a
+# build csatornát tartalmazza (pl. filmek-adatbazis-10.3.0-preview.deb),
+# függetlenül attól, hogy a csomag belső neve (PACKAGE_NAME) ettől eltér-e
+# (ld. IS_PREVIEW_BUILD fent — az csak a párhuzamos telepíthetőséghez kell).
+OUTPUT_FILE="$DIST_DIR/${BASE_PACKAGE_NAME}-${VERSION}-${CHANNEL}.deb"
 
 
 dpkg-deb --root-owner-group --build "$PACKAGE_DIR" "$OUTPUT_FILE"

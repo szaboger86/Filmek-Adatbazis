@@ -50,6 +50,7 @@ ALLOWED_COLS = [
     "watched",
     "rating",
     "episodes_count",
+    "nfo_text",
 ]
 
 
@@ -447,7 +448,8 @@ class DatabaseManager:
             imdb TEXT,
             watched INTEGER DEFAULT 0,
             rating INTEGER,
-            episodes_count INTEGER
+            episodes_count INTEGER,
+            nfo_text TEXT
         );
         """
         try:
@@ -474,6 +476,7 @@ class DatabaseManager:
 
         self._migrate_add_genre_cols()
         self._migrate_add_new_cols()
+        self._migrate_add_nfo_cols()
         self._migrate_seasonal_type_values()
         self._migrate_add_created_at_col()
 
@@ -618,6 +621,26 @@ class DatabaseManager:
 
         self.conn.commit()
         cur.close()
+
+
+    def _migrate_add_nfo_cols(self) -> None:
+        """Hozzáadja az nfo_text oszlopot, ha hiányzik (régi adatbázisoknál)."""
+        cur = self.conn.cursor()
+        cur.execute("PRAGMA table_info(movies)")
+        cols = {r[1] for r in cur.fetchall()}
+
+        if "nfo_text" not in cols:
+            try:
+                cur.execute("ALTER TABLE movies ADD COLUMN nfo_text TEXT")
+            except sqlite3.OperationalError:
+                pass
+
+        self.conn.commit()
+        cur.close()
+
+
+
+
 
 
 
@@ -804,7 +827,8 @@ class DatabaseManager:
                     rating,
                     episodes_count,
                     storage_breakdown,
-                    total_size_gb
+                    total_size_gb,
+                    nfo_text
             FROM movies
             ORDER BY LOWER(title), COALESCE(part, 0), COALESCE(year, 0)
             """
