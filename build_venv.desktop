@@ -1,18 +1,11 @@
 [Desktop Entry]
-Categories=Utility;Development;
-Comment[hu_HU]=Python venv + függőségek telepítése/frissítése ehhez: Filmek-Adatbazis
-Comment=Python venv + függőségek telepítése/frissítése ehhez: Filmek-Adatbazis
-Exec=konsole -e bash -c "\\"\\$(dirname \\"\\$1\\")/build_venv.sh\\"; echo; read -n1 -s -r -p 'Nyomj meg egy billentyűt a bezáráshoz...'" _ %k
-GenericName[hu_HU]=
-GenericName=
-Icon=system-software-install
-MimeType=
-Name[hu_HU]=Filmek-Adatbazis venv build
-Name=Filmek-Adatbazis venv build
-Path=
-StartupNotify=true
-Terminal=false
-TerminalOptions=
 Type=Application
-X-KDE-SubstituteUID=false
-X-KDE-Username=
+Name=Filmek-Adatbazis venv build
+Name[hu_HU]=Filmek-Adatbazis venv build
+Comment=Python venv + függőségek telepítése/frissítése ehhez: Filmek-Adatbazis
+Comment[hu_HU]=Python venv + függőségek telepítése/frissítése ehhez: Filmek-Adatbazis
+Exec=konsole -e bash -c "\\"\\$(dirname \\"\\$1\\")/build_venv.sh\\"; echo; read -n1 -s -r -p 'Nyomj meg egy billentyűt a bezáráshoz...'" _ %k
+Icon=system-software-install
+Terminal=false
+Categories=Development;
+StartupNotify=true
