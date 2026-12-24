@@ -58,6 +58,10 @@ sudo apt install ./dist/filmek-adatbazis-*.deb
 A csomag a rendszer PySide6-ját használja, ezért olyan kiadás kell hozzá, amelynek a
 tárolójában megvannak a `python3-pyside6` csomagok (például Debian 13).
 
+> **Ha nem a `main` ágról építesz**, add meg az ág nevét is. Így a csomag külön néven és külön
+> adatbázissal, a stabil változat mellé települ, különben felülírja azt:
+> `BUILD_BRANCH=dev bash packaging/deb/build_deb.sh`
+
 ### Futtatás forrásból
 
 Python 3.11 vagy újabb és a `python3-venv` csomag kell hozzá.
@@ -76,7 +80,7 @@ megmutatja, éppen melyiket használja.
 | Változat | Adatbázis |
 |---|---|
 | Telepített | `~/.local/share/FilmekAdatbazis/movies.db` |
-| Telepített előzetes | `~/.local/share/FilmekAdatbazis-Preview/movies.db` |
+| Telepített előzetes vagy fejlesztői (`BUILD_BRANCH` megadásával) | `~/.local/share/FilmekAdatbazis-Preview/movies.db` |
 | Forrásból futtatott | `_appdata/dev/movies.db` a projekt mappájában |
 
 ## Szinkronizálás két gép között
